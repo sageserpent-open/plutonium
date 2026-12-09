@@ -255,8 +255,8 @@ trait WorldBehavioursSupport {
       AHistory <: History: ClassTag,
       AnotherHistory <: History: ClassTag
   ](when: Unbounded[Instant]): (
-      AHistory#Id,
-      AnotherHistory#Id,
+      Any,
+      Any,
       (AHistory, AnotherHistory) => Unit
   ) => Event =
     Change.forTwoItems(when)(_, _, _)
@@ -766,50 +766,66 @@ trait WorldBehavioursSupport {
 
   def eventConstructorReferringToOneItem[AHistory <: History: ClassTag](
       when: Unbounded[Instant]
-  ): (AHistory#Id, AHistory => Unit) => Event =
+  ): (Any, AHistory => Unit) => Event =
     Change.forOneItem(when)(_, _)
 
-  def dataSamplesForAnIdTrials[AHistory <: History: ClassTag](
-      historyIdTrials: Trials[AHistory#Id],
-      dataSampleTrials: Trials[
-        (_, (Unbounded[Instant], AHistory#Id) => Event)
-      ]*
-  ): Trials[(
-      AHistory#Id,
-      ItemCache => Seq[History],
-      Seq[(Int, Any, Unbounded[Instant] => Event)],
-      Instant => Annihilation,
-      Unbounded[Instant] => Event
-  )] = {
-    // It makes no sense to have an id without associated data samples - the act
-    // of
-    // recording a data sample via a change is what introduces an id into the
-    // world.
-    val dataSamplesGenerator: Trials[Seq[(Int, (Any, (Unbounded[Instant], AHistory#Id) => Event))]] =
-      api
-        .alternateWithWeights(dataSampleTrials.zipWithIndex map {
-          case (trials, index) => 1 -> (trials map (sample => index -> sample))
-        })
-        .nonEmptyLists
+  class DataSamplesForAnIdBuilder[AHistory <: History] {
+    def apply[HId](
+        historyIdTrials: Trials[HId],
+        dataSampleTrials: Trials[
+          (_, (Unbounded[Instant], HId) => Event)
+        ]*
+    )(implicit classTag: ClassTag[AHistory]): Trials[(
+        HId,
+        ItemCache => Seq[History],
+        Seq[(Int, Any, Unbounded[Instant] => Event)],
+        Instant => Annihilation,
+        Unbounded[Instant] => Event
+    )] = {
+      // It makes no sense to have an id without associated data samples - the
+      // act of recording a data sample via a change is what introduces an id
+      // into the world.
+      val dataSamplesGenerator
+          : Trials[Seq[(Int, (Any, (Unbounded[Instant], HId) => Event))]] =
+        api
+          .alternateWithWeights(dataSampleTrials.zipWithIndex map {
+            case (trials, index) => 1 -> (trials map (sample => index -> sample))
+          })
+          .nonEmptyLists
 
-  for {
-      dataSamples             <- dataSamplesGenerator
-      historyId               <- historyIdTrials
-      headsItIs               <- api.booleans
-      anotherRoundOfHeadsItIs <- api.booleans
-    } yield (
-      historyId,
-      (itemCache: ItemCache) =>
-        itemCache.render(Bitemporal.withId[AHistory](historyId)): Seq[History],
       for {
-        (
-          index,
-          (data, changeFor)
-        ) <- dataSamples
-      } yield (index, data, changeFor(_: Unbounded[Instant], historyId)),
-      Annihilation(_: Instant, historyId),
-      if (headsItIs)
-        if (anotherRoundOfHeadsItIs)
+        dataSamples             <- dataSamplesGenerator
+        historyId               <- historyIdTrials
+        headsItIs               <- api.booleans
+        anotherRoundOfHeadsItIs <- api.booleans
+      } yield (
+        historyId,
+        (itemCache: ItemCache) =>
+          itemCache.render(Bitemporal.withId[AHistory](historyId)): Seq[History],
+        for {
+          (
+            index,
+            (data, changeFor)
+          ) <- dataSamples
+        } yield (index, data, changeFor(_: Unbounded[Instant], historyId)),
+        Annihilation(_: Instant, historyId),
+        if (headsItIs)
+          if (anotherRoundOfHeadsItIs)
+            Change.forOneItem(_: Unbounded[Instant])(
+              historyId,
+              (item: AHistory) => {
+                // A useless change: nothing changes!
+              }
+            )
+          else
+            Change.forOneItem(_: Unbounded[Instant])(
+              historyId,
+              (item: History) => {
+                // A useless change: nothing changes - and the event refers to
+                // the item type abstractly to boot.
+              }
+            )
+        else if (anotherRoundOfHeadsItIs)
           Change.forOneItem(_: Unbounded[Instant])(
             historyId,
             (item: AHistory) => {
@@ -824,23 +840,13 @@ trait WorldBehavioursSupport {
               // item type abstractly to boot.
             }
           )
-      else if (anotherRoundOfHeadsItIs)
-        Change.forOneItem(_: Unbounded[Instant])(
-          historyId,
-          (item: AHistory) => {
-            // A useless change: nothing changes!
-          }
-        )
-      else
-        Change.forOneItem(_: Unbounded[Instant])(
-          historyId,
-          (item: History) => {
-            // A useless change: nothing changes - and the event refers to the
-            // item type abstractly to boot.
-          }
-        )
-    )
+      )
+    }
   }
+
+  def dataSamplesForAnIdTrials[AHistory <: History]
+      : DataSamplesForAnIdBuilder[AHistory] =
+    new DataSamplesForAnIdBuilder[AHistory]
 
   def referringHistoryRecordingsGroupedByIdTrials() =
     recordingsGroupedByIdTrials_(referenceToItemDataSamplesForAnIdTrials)

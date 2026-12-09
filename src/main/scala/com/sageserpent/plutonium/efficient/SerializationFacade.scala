@@ -31,7 +31,9 @@ object SerializationFacade {
 class SerializationFacade(
     kryoPool: Pool[Kryo]
 ) {
-  def evidence[X](pool: Pool[X]): Releasable[X] = pool.free
+  def evidence[X](pool: Pool[X]): Releasable[X] = new Releasable[X] {
+    override def release(resource: X): Unit = pool.free(resource)
+  }
 
   private val inputPool: Pool[Input] = new Pool[Input](true, false) {
     override def create(): Input = new Input()

@@ -96,8 +96,7 @@ trait ItemStateStorage { itemStateStorageObject =>
             .asInstanceOf[Serializer[ItemSuperType]]
             .read(kryo, input, itemType)
         else {
-          val (uniqueItemSpecification, lifecycleUUID)
-              : (UniqueItemSpecification, UUID) =
+          val (uniqueItemSpecification, lifecycleUUID) =
             kryo
               .readClassAndObject(input)
               .asInstanceOf[(UniqueItemSpecification, UUID)]
@@ -171,7 +170,7 @@ trait ItemStateStorage { itemStateStorageObject =>
                 val underlyingInstantiator =
                   originalInstantiatorStrategy.newInstantiatorOf[T](clazz)
 
-                override def newInstance() = {
+                override def newInstance(): T = {
                   if (result.isDealingWithTopLevelObject) {
                     createDeserializationTargetItem[T]
                   } else {
@@ -229,7 +228,7 @@ trait ItemStateStorage { itemStateStorageObject =>
       lifecycleUUID: UUID
   ): Item =
     itemDeserializationThreadContextAccess.value.get
-      .relatedItemFor(uniqueItemSpecification, lifecycleUUID)
+      .relatedItemFor[Item](uniqueItemSpecification, lifecycleUUID)
 
   private def createDeserializationTargetItem[Item]: Item =
     itemDeserializationThreadContextAccess.value.get
@@ -274,7 +273,7 @@ trait ItemStateStorage { itemStateStorageObject =>
         lifecycleUUID: UUID,
         itemStateUpdateKey: Option[ItemStateUpdateKey]
     ): Item = {
-      val item: Item = createItemFor(
+      val item: Item = createItemFor[Item](
         uniqueItemSpecification,
         lifecycleUUID,
         itemStateUpdateKey
@@ -439,7 +438,7 @@ trait ItemStateStorage { itemStateStorageObject =>
           : Item =
         uniqueItemSpecificationAccess.value.get match {
           case (uniqueItemSpecification, lifecycleUUID, itemStateUpdateKey) =>
-            createAndStoreItem(
+            createAndStoreItem[Item](
               uniqueItemSpecification,
               lifecycleUUID,
               itemStateUpdateKey

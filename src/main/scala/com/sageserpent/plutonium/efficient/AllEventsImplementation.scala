@@ -409,7 +409,7 @@ object AllEventsImplementation {
             method: Method
         ): ResultsWriter[PatchAccumulationState] = {
           val Some((exemplarMethod, candidatePatches)) =
-            exemplarMethodAndPatchesFor(method)
+            exemplarMethodAndPatchesFor(method): @unchecked
 
           val (bestPatch, itemStateUpdateKeyForBestPatch) =
             candidatePatches.head
@@ -688,7 +688,7 @@ object AllEventsImplementation {
                 val eventId =
                   candidateForFusion.itemStateUpdateTimesByEventId.head._1
                 val (itemStateUpdateTime, endOfLifecycle: EndOfLifecycle) =
-                  candidateForFusion.eventsArrangedInReverseTimeOrder.last
+                  candidateForFusion.eventsArrangedInReverseTimeOrder.last: @unchecked
                 val candidatesForFusionWithRefinedLowerBound =
                   matchesForFusion.zipWithIndex.map {
                     case (matchForFusion, intraEventIndex) =>

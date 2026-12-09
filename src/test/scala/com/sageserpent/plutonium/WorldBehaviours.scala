@@ -1078,7 +1078,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[StrictlyIncreasingSequenceConsumer](when)(
               itemId,
-              { item: StrictlyIncreasingSequenceConsumer =>
+              { (item: StrictlyIncreasingSequenceConsumer) =>
                 item.consume(step)
               }
             )
@@ -2969,7 +2969,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
                 val consistentButLooselyTypedChange =
                   Change.forOneItem[FooHistory](
                     fooHistoryId,
-                    { fooHistory: FooHistory =>
+                    { (fooHistory: FooHistory) =>
                       fooHistory.property1 = "Hello"
                     }
                   )
@@ -2980,7 +2980,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
                     fooHistoryId
                       .asInstanceOf[AnotherSpecificFooHistory#Id],
                     {
-                      anotherSpecificFooHistory: AnotherSpecificFooHistory =>
+                      (anotherSpecificFooHistory: AnotherSpecificFooHistory) =>
                         anotherSpecificFooHistory.property3 =
                           6 // Have to actually *update* to cause an inconsistency.
                     }
@@ -3582,7 +3582,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[IntegerHistory](when)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = step
               }
             )
@@ -3618,7 +3618,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
             initialEventId,
             Change.forOneItem[IntegerHistory](annihilationWhen)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = -1
               }
             ),
@@ -3669,7 +3669,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[IntegerHistory](when)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = step
               }
             )
@@ -3681,7 +3681,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[IntegerHistory](when)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = step
               }
             )
@@ -3747,7 +3747,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[IntegerHistory](when)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = step
               }
             )
@@ -3820,7 +3820,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[IntegerHistory](when)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = step
               }
             )
@@ -3832,7 +3832,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[IntegerHistory](when)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = step
               }
             )

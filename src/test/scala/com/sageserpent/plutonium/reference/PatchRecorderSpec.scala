@@ -59,6 +59,28 @@ object PatchRecorderSpec {
       recordings: Seq[TimedRecording],
       eventsHaveEffectNoLaterThan: Unbounded[Instant]
   )
+
+  abstract class MockableAbstractPatch extends AbstractPatch {
+    private var _method: Method                                   = _
+    private var _targetItemSpecification: UniqueItemSpecification = _
+
+    final def configure(
+        targetItemSpecification: UniqueItemSpecification,
+        method: Method
+    ): this.type = {
+      _targetItemSpecification = targetItemSpecification
+      _method = method
+      this
+    }
+
+    final override def method: Method = _method
+
+    final override def targetItemSpecification: UniqueItemSpecification =
+      _targetItemSpecification
+
+    final override def argumentItemSpecifications: Seq[UniqueItemSpecification] =
+      Seq.empty
+  }
 }
 
 class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
@@ -133,19 +155,11 @@ class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
   private def mockPatchFor(
       id: FooHistory#Id,
       expectedMethod: Method
-  ): AbstractPatch = {
-    abstract class WorkaroundToMakeAbstractPatchMockable extends AbstractPatch {
-      override val method: Method = expectedMethod
-
-      override val targetItemSpecification: UniqueItemSpecification =
-        UniqueItemSpecification(id, fooClazz)
-
-      override val argumentItemSpecifications: Seq[UniqueItemSpecification] =
-        Seq.empty
-    }
-
-    mock[WorkaroundToMakeAbstractPatchMockable]
-  }
+  ): MockableAbstractPatch =
+    mock[MockableAbstractPatch].configure(
+      UniqueItemSpecification(id, fooClazz),
+      expectedMethod
+    )
 
   @TestFactory
   def aPatchRecorderShouldApplyPatchesInOrderAndRespectEventCutoffTime()

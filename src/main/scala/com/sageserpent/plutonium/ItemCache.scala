@@ -56,18 +56,19 @@ protected[plutonium] trait ItemCacheImplementation extends ItemCache {
           .flatMap(precedingContext => render(stage(precedingContext)))
       case TailRecMResult(initialItem, stage) =>
         @tailrec
-        def unroll(
-            intermediates: LazyList[Any],
+        def unroll[InitialItem](
+            intermediates: LazyList[InitialItem],
+            stage: InitialItem => Bitemporal[Either[InitialItem, Item]],
             results: LazyList[Item]
         ): LazyList[Item] = if (intermediates.nonEmpty) {
           val (newIntermediates, newResults) = Alternative[LazyList].separate(
             intermediates.flatMap(intermediate => render(stage(intermediate)))
           )
 
-          unroll(newIntermediates, results.force lazyAppendedAll newResults)
+          unroll(newIntermediates, stage, results.force lazyAppendedAll newResults)
         } else results
 
-        unroll(LazyList(initialItem), LazyList.empty)
+        unroll(LazyList(initialItem), stage, LazyList.empty)
       case PlusBitemporalResult(lhs, rhs) => render(lhs) ++ render(rhs)
       case PointBitemporalResult(item)    => LazyList(item)
       case NoneBitemporalResult()         => LazyList.empty
@@ -87,18 +88,19 @@ protected[plutonium] trait ItemCacheImplementation extends ItemCache {
         render(precedingContext).map(input => numberOf(stage(input))).sum
       case TailRecMResult(initialItem, stage) =>
         @tailrec
-        def unroll(
-            intermediates: LazyList[Any],
+        def unroll[InitialItem](
+            intermediates: LazyList[InitialItem],
+            stage: InitialItem => Bitemporal[Either[InitialItem, Item]],
             count: Int
         ): Int = if (intermediates.nonEmpty) {
           val (newIntermediates, newResults) = Alternative[LazyList].separate(
             intermediates.flatMap(intermediate => render(stage(intermediate)))
           )
 
-          unroll(newIntermediates, count + newResults.size)
+          unroll(newIntermediates, stage, count + newResults.size)
         } else count
 
-        unroll(LazyList(initialItem), 0)
+        unroll(LazyList(initialItem), stage, 0)
       case PlusBitemporalResult(lhs, rhs) => numberOf(lhs) + numberOf(rhs)
       case PointBitemporalResult(_)       => 1
       case NoneBitemporalResult()         => 0
