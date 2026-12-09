@@ -46,7 +46,7 @@ trait Bugs extends WorldResource {
       world.revise(
         Map(
           firstFinalEventForFirstItem -> Some(
-            Change.forOneItem[IntegerHistory](timeOfObsoleteEvent plusMillis 1)(
+            Change.forOneItem[IntegerHistory](timeOfObsoleteEvent.plusMillis(1))(
               firstItemId,
               { item =>
                 item.integerProperty = expectedFinalValue
@@ -55,7 +55,7 @@ trait Bugs extends WorldResource {
           ),
           eventBeingRevised -> Some(
             Change.forOneItem[MoreSpecificFooHistory](
-              timeOfObsoleteEvent plusMillis 2
+              timeOfObsoleteEvent.plusMillis(2)
             )(
               secondItemId,
               { item =>
@@ -116,7 +116,7 @@ trait Bugs extends WorldResource {
       world.revise(
         eventBeingRevised,
         Change.forOneItem[MoreSpecificFooHistory](
-          sharedTimeOfFinalAndObsoleteEvent plusMillis 1
+          sharedTimeOfFinalAndObsoleteEvent.plusMillis(1)
         )(
           secondItemId,
           { item =>
@@ -225,7 +225,7 @@ trait Bugs extends WorldResource {
     val referredId          = "The Referred to"
     val startOfRelationship = Instant.ofEpochSecond(0L)
     val whenAnnihilationAndResurrectionTakesPlace =
-      startOfRelationship plusSeconds 1L
+      startOfRelationship.plusSeconds(1L)
     val sharedAsOf = Instant.ofEpochSecond(0)
 
     Using.resource(makeWorld()) { world =>
@@ -290,7 +290,7 @@ trait Bugs extends WorldResource {
     val referredId          = "The Referred to"
     val startOfRelationship = Instant.ofEpochSecond(0L)
     val whenAnnihilationAndResurrectionTakesPlace =
-      startOfRelationship plusSeconds 1L
+      startOfRelationship.plusSeconds(1L)
     val sharedAsOf = Instant.ofEpochSecond(0)
 
     Using.resource(makeWorld()) { world =>
@@ -355,7 +355,7 @@ trait Bugs extends WorldResource {
     val barId         = 9
     val asOf          = Instant.ofEpochSecond(0)
     val barChangeWhen = Instant.ofEpochSecond(0L)
-    val fooChangeWhen = barChangeWhen plusSeconds 1L
+    val fooChangeWhen = barChangeWhen.plusSeconds(1L)
 
     Using.resource(makeWorld()) { world =>
       world.revise(
@@ -363,7 +363,7 @@ trait Bugs extends WorldResource {
           0 -> Some(
             Change.forOneItem(barChangeWhen)(
               barId,
-              { bar: BarHistory =>
+              { (bar: BarHistory) =>
                 bar.property1 = -7.81198542653286e87
               }
             )
@@ -371,7 +371,7 @@ trait Bugs extends WorldResource {
           1 -> Some(
             Change.forOneItem(fooChangeWhen)(
               fooId,
-              { foo: FooHistory =>
+              { (foo: FooHistory) =>
                 foo.property2 = true
               }
             )
@@ -402,7 +402,7 @@ trait Bugs extends WorldResource {
         0,
         Change.forOneItem(Instant.ofEpochSecond(1L))(
           itemId,
-          { item: FooHistory =>
+          { (item: FooHistory) =>
             item.property2 = true
           }
         ),
@@ -413,7 +413,7 @@ trait Bugs extends WorldResource {
         1,
         Change.forOneItem(Instant.ofEpochSecond(0L))(
           itemId,
-          { item: FooHistory =>
+          { (item: FooHistory) =>
             item.property1 = "The Real Thing"
           }
         ),
@@ -440,7 +440,7 @@ trait Bugs extends WorldResource {
         0,
         Change.forOneItem(Instant.ofEpochSecond(0L))(
           itemId,
-          { item: IntegerHistory =>
+          { (item: IntegerHistory) =>
             item.integerProperty = -999
           }
         ),
@@ -457,7 +457,7 @@ trait Bugs extends WorldResource {
         2,
         Change.forOneItem(Instant.ofEpochSecond(3L))(
           itemId,
-          { item: IntegerHistory =>
+          { (item: IntegerHistory) =>
             item.integerProperty = 2
           }
         ),
@@ -468,7 +468,7 @@ trait Bugs extends WorldResource {
         3,
         Change.forOneItem(Instant.ofEpochSecond(2L))(
           itemId,
-          { item: IntegerHistory =>
+          { (item: IntegerHistory) =>
             item.integerProperty = 1
           }
         ),
@@ -495,11 +495,22 @@ trait Bugs extends WorldResource {
         0,
         Change.forOneItem(Instant.ofEpochSecond(0L))(
           itemId,
-          { item: IntegerHistory =>
+          { (item: IntegerHistory) =>
             item.integerProperty = 1
           }
         ),
         sharedAsOf
+      )
+
+      assert(
+        !scala.compiletime.testing.typeChecks(
+          "Annihilation(Instant.ofEpochSecond(1L), itemId)"
+        )
+      )
+      assert(
+        !scala.compiletime.testing.typeChecks(
+          "Annihilation[Nothing](Instant.ofEpochSecond(1L), itemId)"
+        )
       )
 
       val exception = assertThrows(
@@ -507,7 +518,9 @@ trait Bugs extends WorldResource {
         () =>
           world.revise(
             1,
-            Annihilation(Instant.ofEpochSecond(1L), itemId),
+            Annihilation[Nothing](Instant.ofEpochSecond(1L), itemId)(
+              using scala.reflect.ClassTag.Nothing
+            ),
             sharedAsOf
           )
       )
@@ -573,7 +586,7 @@ trait Bugs extends WorldResource {
           world.revise(
             SortedMap(eventChunk.map { case (event, eventId) =>
               eventId -> Some(event)
-            }: _*),
+            }*),
             sharedAsOf
           )
         }
@@ -606,7 +619,7 @@ trait Bugs extends WorldResource {
         0,
         Change.forOneItem(Instant.ofEpochSecond(-3L))(
           itemId,
-          { item: IntegerHistory =>
+          { (item: IntegerHistory) =>
             item.integerProperty = 99
           }
         ),
@@ -625,7 +638,7 @@ trait Bugs extends WorldResource {
         2,
         Change.forOneItem(Instant.ofEpochSecond(0L))(
           itemId,
-          { item: IntegerHistory =>
+          { (item: IntegerHistory) =>
             item.integerProperty = 77
           }
         ),
@@ -640,7 +653,7 @@ trait Bugs extends WorldResource {
           3 -> Some(
             Change.forOneItem(Instant.ofEpochSecond(-2L))(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = 88
               }
             )
@@ -671,7 +684,7 @@ trait Bugs extends WorldResource {
         0,
         Change.forOneItem(Instant.ofEpochSecond(0L))(
           itemId,
-          { item: IntegerHistory =>
+          { (item: IntegerHistory) =>
             item.integerProperty = 1
           }
         ),
@@ -688,7 +701,7 @@ trait Bugs extends WorldResource {
         2,
         Change.forOneItem(Instant.ofEpochSecond(2L))(
           itemId,
-          { item: IntegerHistory =>
+          { (item: IntegerHistory) =>
             item.integerProperty = 2
           }
         ),
@@ -717,7 +730,7 @@ trait Bugs extends WorldResource {
         0,
         Change.forOneItem(Instant.ofEpochSecond(1L))(
           itemId,
-          { item: IntegerHistory =>
+          { (item: IntegerHistory) =>
             item.integerProperty = 66
           }
         ),
@@ -728,7 +741,7 @@ trait Bugs extends WorldResource {
         1,
         Change.forOneItem(Instant.ofEpochSecond(2L))(
           itemId,
-          { item: IntegerHistory =>
+          { (item: IntegerHistory) =>
             item.integerProperty = 77
           }
         ),
@@ -739,7 +752,7 @@ trait Bugs extends WorldResource {
         2,
         Change.forOneItem(Instant.ofEpochSecond(0L))(
           itemId,
-          { item: IntegerHistory =>
+          { (item: IntegerHistory) =>
             item.integerProperty = 55
           }
         ),
@@ -765,7 +778,7 @@ trait Bugs extends WorldResource {
     val trials = for {
       eventWhens <- instantGenerator.listsOfSize(4)
       actions = Vector(
-        { world: World =>
+        { (world: World) =>
           world.revise(
             1,
             Change.forOneItem[History](eventWhens(0))(
@@ -777,7 +790,7 @@ trait Bugs extends WorldResource {
             sharedAsOf
           )
         },
-        { world: World =>
+        { (world: World) =>
           world.revise(
             2,
             Change.forOneItem[FooHistory](eventWhens(1))(
@@ -789,7 +802,7 @@ trait Bugs extends WorldResource {
             sharedAsOf
           )
         },
-        { world: World =>
+        { (world: World) =>
           world.revise(
             3,
             Change.forOneItem[MoreSpecificFooHistory](eventWhens(2))(
@@ -801,7 +814,7 @@ trait Bugs extends WorldResource {
             sharedAsOf
           )
         },
-        { world: World =>
+        { (world: World) =>
           world.revise(
             4,
             Change
@@ -845,7 +858,7 @@ trait Bugs extends WorldResource {
           10 -> Some(
             Change.forOneItem(Instant.ofEpochSecond(0L))(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = 11
               }
             )
@@ -853,7 +866,7 @@ trait Bugs extends WorldResource {
           20 -> Some(
             Change.forOneItem(Instant.ofEpochSecond(1L))(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = 22
               }
             )
@@ -861,7 +874,7 @@ trait Bugs extends WorldResource {
           30 -> Some(
             Change.forOneItem(sharedPhysicalTime)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = 33
               }
             )
@@ -869,7 +882,7 @@ trait Bugs extends WorldResource {
           40 -> Some(
             Change.forOneItem(sharedPhysicalTime)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = 44
               }
             )
@@ -877,7 +890,7 @@ trait Bugs extends WorldResource {
           50 -> Some(
             Change.forOneItem(Instant.ofEpochSecond(1000L))(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = 55
               }
             )
@@ -906,7 +919,7 @@ trait Bugs extends WorldResource {
         0,
         Change.forOneItem(NegativeInfinity)(
           itemId,
-          { item: MoreSpecificFooHistory =>
+          { (item: MoreSpecificFooHistory) =>
             item.property1 = ""
           }
         ),
@@ -918,7 +931,7 @@ trait Bugs extends WorldResource {
           1 -> Some(
             Change.forOneItem(Instant.ofEpochSecond(-2L))(
               bystanderId,
-              { item: BarHistory =>
+              { (item: BarHistory) =>
                 item.property1 = -5.8368005564593e89
               }
             )
@@ -960,7 +973,7 @@ trait Bugs extends WorldResource {
           0,
           Change.forOneItem(Instant.ofEpochSecond(1L))(
             bystanderId,
-            { item: IntegerHistory =>
+            { (item: IntegerHistory) =>
               item.integerProperty = 0
             }
           ),
@@ -973,7 +986,7 @@ trait Bugs extends WorldResource {
             1 -> Some(
               Change.forOneItem(Instant.ofEpochSecond(0L))(
                 itemId,
-                { item: FooHistory =>
+                { (item: FooHistory) =>
                   item.property2 = false
                 }
               )
@@ -992,7 +1005,7 @@ trait Bugs extends WorldResource {
         revisionAction(world)
       }
 
-      world.revise(TreeMap(0 until 3 map (_ -> None): _*), sharedAsOf)
+      world.revise(TreeMap(0 until 3 map (_ -> None)*), sharedAsOf)
 
       for (revisionAction <- revisionActions) {
         revisionAction(world)
@@ -1079,7 +1092,7 @@ trait Bugs extends WorldResource {
         Change
           .forOneItem(Instant.ofEpochSecond(0L))(
             referringId,
-            { referrer: Thing =>
+            { (referrer: Thing) =>
               referrer.property1 = 23
               referrer.property2 = "Hi"
             }
@@ -1092,7 +1105,7 @@ trait Bugs extends WorldResource {
         Change
           .forOneItem(Instant.ofEpochSecond(0L))(
             referringId,
-            { referrer: Thing =>
+            { (referrer: Thing) =>
               referrer.property1 = 45
             }
           ),
@@ -1256,7 +1269,7 @@ trait Bugs extends WorldResource {
         // Mutate Louie...
         Change.forOneItem(Instant.EPOCH)(
           referredToLouie,
-          { referredTo: FooHistory => referredTo.property2 = false }
+          { (referredTo: FooHistory) => referredTo.property2 = false }
         )
       ) ++ Option.when(twistWithTheReferrer)(
         // Annihilate the hapless item 0...
@@ -1283,7 +1296,7 @@ trait Bugs extends WorldResource {
         // Mutate Louie again, resurrecting him...
         Change.forOneItem(Instant.EPOCH.plusSeconds(2))(
           referredToLouie,
-          { referredTo: FooHistory => referredTo.property2 = true }
+          { (referredTo: FooHistory) => referredTo.property2 = true }
         )
       )
 

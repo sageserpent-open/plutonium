@@ -16,7 +16,7 @@ import java.lang.reflect.Method
 import java.time.Instant
 import java.util.concurrent.Callable
 import scala.collection.mutable
-import scala.reflect.runtime.universe.{This => _, _}
+import scala.reflect.{ClassTag, classTag}
 import scala.util.Using
 
 /** An event denotes some activity on a set of items taking place at a specific
@@ -87,10 +87,10 @@ private[plutonium] object capturePatches {
 
   private object proxyFactory extends ProxyFactory {
     override type AcquiredState = RecordingProxyAcquiredState
-    override val acquiredStateClazz: Class[_ <: AcquiredState] =
+    override val acquiredStateClazz: Class[? <: AcquiredState] =
       classOf[AcquiredState]
     override val proxySuffix: String = "_recordingProxy"
-    override val additionalInterfaces: Array[Class[_]] =
+    override val additionalInterfaces: Array[Class[?]] =
       Array(classOf[Recorder])
     val isForRecordingOnly = true
     private val matchMutation: ElementMatcher[MethodDescription] =
@@ -119,8 +119,8 @@ private[plutonium] object capturePatches {
       alwaysAllowsReadAccessTo(_)
 
     override protected def configureInterceptions(
-        builder: Builder[_]
-    ): Builder[_] =
+        builder: Builder[?]
+    ): Builder[?] =
       builder
         .method(matchPermittedReadAccess)
         .intercept(MethodDelegation.to(permittedReadAccess))
@@ -155,7 +155,7 @@ private[plutonium] object capturePatches {
       ): Null = {
         val item = target.asInstanceOf[Recorder]
         // Remember, the outer context is making a proxy of type 'Item'.
-        acquiredState.capturePatch(Patch(item, method, arguments))
+        acquiredState.capturePatch(Patch(item, method, arguments.toIndexedSeq))
         null // Representation of a unit value by a ByteBuddy interceptor.
       }
     }
@@ -183,7 +183,7 @@ private[plutonium] object capturePatches {
       def apply(
           @Origin method: Method,
           @This target: AnyRef,
-          @SuperCall superCall: Callable[_],
+          @SuperCall superCall: Callable[?],
           @FieldValue(
             "acquiredState"
           ) acquiredState: RecordingProxyAcquiredState
@@ -198,7 +198,7 @@ private[plutonium] object capturePatches {
     private[plutonium] object permittedReadAccess {
       @RuntimeType
       def apply(
-          @SuperCall superCall: Callable[_],
+          @SuperCall superCall: Callable[?],
           @FieldValue(
             "acquiredState"
           ) acquiredState: RecordingProxyAcquiredState
@@ -228,48 +228,48 @@ case class Change(when: Unbounded[Instant], patches: Seq[AbstractPatch])
     extends Event
 
 object Change {
-  def forOneItem[Item: TypeTag](
+  def forOneItem[Item: ClassTag](
       when: Instant
   )(id: Any, update: Item => Unit): Change =
     forOneItem(Finite(when))(id, update)
 
-  def forOneItem[Item: TypeTag](id: Any, update: Item => Unit): Change =
+  def forOneItem[Item: ClassTag](id: Any, update: Item => Unit): Change =
     forOneItem(NegativeInfinity)(id, update)
 
-  def forOneItem[Item: TypeTag](
+  def forOneItem[Item: ClassTag](
       when: Unbounded[Instant]
   )(id: Any, update: Item => Unit): Change = {
     Change(
       when,
       capturePatches((recorderFactory: RecorderFactory) => {
         val recorder =
-          recorderFactory[Item](UniqueItemSpecification(id, typeOf[Item]))
+          recorderFactory[Item](UniqueItemSpecification.forItem[Item](id))
         update(recorder)
       })
     )
   }
 
-  def forTwoItems[Item1: TypeTag, Item2: TypeTag](
+  def forTwoItems[Item1: ClassTag, Item2: ClassTag](
       when: Instant
   )(id1: Any, id2: Any, update: (Item1, Item2) => Unit): Change =
     forTwoItems(Finite(when))(id1, id2, update)
 
-  def forTwoItems[Item1: TypeTag, Item2: TypeTag](
+  def forTwoItems[Item1: ClassTag, Item2: ClassTag](
       id1: Any,
       id2: Any,
       update: (Item1, Item2) => Unit
   ): Change =
     forTwoItems(NegativeInfinity)(id1, id2, update)
 
-  def forTwoItems[Item1: TypeTag, Item2: TypeTag](
+  def forTwoItems[Item1: ClassTag, Item2: ClassTag](
       when: Unbounded[Instant]
   )(id1: Any, id2: Any, update: (Item1, Item2) => Unit): Change = Change(
     when,
     capturePatches((recorderFactory: RecorderFactory) => {
       val recorder1 =
-        recorderFactory[Item1](UniqueItemSpecification(id1, typeOf[Item1]))
+        recorderFactory[Item1](UniqueItemSpecification.forItem[Item1](id1))
       val recorder2 =
-        recorderFactory[Item2](UniqueItemSpecification(id2, typeOf[Item2]))
+        recorderFactory[Item2](UniqueItemSpecification.forItem[Item2](id2))
       update(recorder1, recorder2)
     })
   )
@@ -303,7 +303,7 @@ case class Annihilation(
   override def toString: String =
     s"Annihilation of: $uniqueItemSpecification at: $definiteWhen"
 
-  private[plutonium] def rewriteItemClass(clazz: Class[_]): Annihilation =
+  private[plutonium] def rewriteItemClass(clazz: Class[?]): Annihilation =
     copy(uniqueItemSpecification =
       uniqueItemSpecification.copy(clazz = clazz)
     ) // TODO: lenses, I know.
@@ -316,14 +316,12 @@ case class Annihilation(
 }
 
 object Annihilation {
-  def apply[Item: TypeTag](definiteWhen: Instant, id: Any): Annihilation = {
-    val itemType = typeOf[Item]
-
-    if (typeOf[Nothing] =:= itemType)
+  def apply[Item: ClassTag](definiteWhen: Instant, id: Any): Annihilation = {
+    if (ClassTag.Nothing == classTag[Item])
       throw new RuntimeException(
         s"attempt to annihilate an item '$id' without an explicit type."
       )
 
-    Annihilation(definiteWhen, UniqueItemSpecification(id, itemType))
+    Annihilation(definiteWhen, UniqueItemSpecification.forItem[Item](id))
   }
 }

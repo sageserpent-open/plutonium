@@ -15,12 +15,12 @@ import com.sageserpent.plutonium.WorldBehavioursSupport.changeError
 
 import scala.collection.immutable.TreeMap
 import scala.language.postfixOps
-import scala.reflect.runtime.universe.TypeTag
+import scala.reflect.ClassTag
 import scala.util.Using
 
 object WorldBehaviours {
   case class ConsistencyTestCase(
-                                  recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                                  recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                   bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
@@ -35,7 +35,7 @@ object WorldBehaviours {
 
   case class FaultyRevisionTestCase(
       faultyRecordingsGroupedById: Seq[
-        WorldBehavioursSupport#RecordingsForAnId
+        WorldBehavioursSupport.RecordingsForAnId
       ],
       bigShuffledFaultyHistoryOverLotsOfThings: Seq[
         Seq[
@@ -50,7 +50,7 @@ object WorldBehaviours {
   )
 
   case class NextRevisionConsistencyTestCase(
-                                              recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                                              recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                               bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
@@ -65,7 +65,7 @@ object WorldBehaviours {
   )
 
   case class HistoryConsistencyTestCase(
-                                         recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                                         recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                          bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
@@ -80,7 +80,7 @@ object WorldBehaviours {
   )
 
   case class LackOfHistoryTestCase(
-                                    recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                                    recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                     bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
@@ -102,7 +102,7 @@ object WorldBehaviours {
   )
 
   case class OrderedHistoryTestCase(
-                                     recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                                     recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                      bigHistoryOverLotsOfThingsSortedInEventWhenOrder: Seq[
         Seq[((Unbounded[Instant], Event), Int)]
       ],
@@ -113,7 +113,7 @@ object WorldBehaviours {
   )
 
   case class HistoryTestCase(
-                              recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                              recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                               bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)]
       ],
@@ -123,10 +123,10 @@ object WorldBehaviours {
 
   case class RelatedItemTestCase(
       referencedHistoryRecordingsGroupedById: Seq[
-        WorldBehavioursSupport#RecordingsForAnId
+        WorldBehavioursSupport.RecordingsForAnId
       ],
       referringHistoryRecordingsGroupedById: Seq[
-        WorldBehavioursSupport#RecordingsForAnId
+        WorldBehavioursSupport.RecordingsForAnId
       ],
       bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)]
@@ -137,7 +137,7 @@ object WorldBehaviours {
 
   case class GhostTestCase(
       referencedHistoryRecordingsGroupedById: Seq[
-        WorldBehavioursSupport#RecordingsForAnId
+        WorldBehavioursSupport.RecordingsForAnId
       ],
       bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)]
@@ -154,7 +154,7 @@ object WorldBehaviours {
   )
 
   case class MixedAbstractConcreteTestCase(
-                                            recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                                            recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                             bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
@@ -182,7 +182,7 @@ object WorldBehaviours {
   )
 
   case class ExceptionSafetyTestCase(
-                                      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                                      recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                       bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
@@ -205,7 +205,7 @@ object WorldBehaviours {
   )
 
   case class GroupingTestCase(
-                               recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                               recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                bigShuffledHistoryOverLotsOfThingsOneWay: Seq[
         Seq[
           (
@@ -228,7 +228,7 @@ object WorldBehaviours {
   )
 
   case class InconsistentTypeTestCase(
-                                       recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                                       recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                        bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
@@ -254,7 +254,7 @@ object WorldBehaviours {
   )
 
   case class PreciseTypeAnnihilationTestCase(
-                                              recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                                              recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                               bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
@@ -269,7 +269,7 @@ object WorldBehaviours {
   )
 
   case class AbsenceFollowingAnnihilationTestCase(
-                                                   recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                                                   recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                                    bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
@@ -283,7 +283,7 @@ object WorldBehaviours {
   )
 
   case class AnnulAndRewriteTestCase(
-                                      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                                      recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                       bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
@@ -307,7 +307,7 @@ object WorldBehaviours {
   )
 
   case class VersionReflectionTestCase(
-                                        recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                                        recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                         bigOverallShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
@@ -323,14 +323,14 @@ object WorldBehaviours {
 
   case class ArbitraryScopesTestCase(
       testCaseSubsections: Seq[
-        (List[WorldBehavioursSupport#RecordingsForAnId], Seq[Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)]])
+        (List[WorldBehavioursSupport.RecordingsForAnId], Seq[Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)]])
       ],
       asOfsForSubsections: Seq[Seq[Instant]],
       queryWhen: Unbounded[Instant]
   )
 
   case class AnnulAndRewriteAtSameAsOfTestCase(
-                                                recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+                                                recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
                                                 bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
@@ -443,7 +443,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         .listsOfSize(bigHistoryOverLotsOfThingsSortedInEventWhenOrder.size)
         .map(_.sorted)
       asOfToLatestEventWhenMap = TreeMap(
-        asOfs zip (bigHistoryOverLotsOfThingsSortedInEventWhenOrder map (_.last) map eventWhenFrom): _*
+        asOfs zip (bigHistoryOverLotsOfThingsSortedInEventWhenOrder map (_.last) map eventWhenFrom)*
       )
       chunksForRevisions =
         bigHistoryOverLotsOfThingsSortedInEventWhenOrder map (
@@ -640,7 +640,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
             ((fooHistoryId, referrers), constructorIndices) <-
               fooHistoryIdsToLinearizationIndices.keys.toSeq zip referringHistoryIdGroups zip eventConstructorIndicesGroups
           } yield {
-            def referTo[AHistory <: History: TypeTag](
+            def referTo[AHistory <: History: ClassTag](
                 referringHistoryId: ReferringHistory#Id
             ) =
               Change.forTwoItems[ReferringHistory, AHistory](
@@ -657,9 +657,9 @@ trait WorldBehaviours extends WorldBehavioursSupport {
 
             val waysOfReferringToAFooHistory: Array[ReferringHistory#Id => Event] =
               Array(
-                referTo[History] _,
-                referTo[FooHistory] _,
-                referTo[MoreSpecificFooHistory] _
+                referTo[History],
+                referTo[FooHistory],
+                referTo[MoreSpecificFooHistory]
               )
 
             constructorIndices zip referrers map {
@@ -675,7 +675,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           val scope = world.scopeFor(NegativeInfinity, sharedAsOf)
 
           for (fooHistoryId <- fooHistoryIdsToLinearizationIndices.keys) {
-            def fetch[AHistory <: History: TypeTag] =
+            def fetch[AHistory <: History: ClassTag] =
               scope.render(Bitemporal.withId[AHistory](fooHistoryId))
             val waysOfFetchingHistory =
               Array(
@@ -716,8 +716,8 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         .map(_.sorted)
       queryWhen <- unboundedInstantTrials
       laterAsOfs <- api.sequences(asOfs.zip(asOfs.tail :+ asOfs.last.plusSeconds(10L)).map {
-        case (earlier, later) if earlier isBefore later =>
-          api.longs(earlier.getEpochSecond, later.getEpochSecond - 1).map(Instant.ofEpochSecond).filter(_ isAfter earlier)
+        case (earlier, later) if earlier.isBefore(later) =>
+          api.longs(earlier.getEpochSecond, later.getEpochSecond - 1).map(Instant.ofEpochSecond).filter(_.isAfter(earlier))
         case (earlier, _) => api.only(earlier)
       })
     } yield LackOfHistoryTestCase(
@@ -748,7 +748,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
               (earlierAsOfCorrespondingToRevision, revision),
               laterAsOfSharingTheSameRevisionAsTheEarlierOne
             ) <- asOfs zip revisions zip laterAsOfs
-            if earlierAsOfCorrespondingToRevision isBefore laterAsOfSharingTheSameRevisionAsTheEarlierOne
+            if earlierAsOfCorrespondingToRevision.isBefore(laterAsOfSharingTheSameRevisionAsTheEarlierOne)
 
             baselineScope = world
               .scopeFor(queryWhen, earlierAsOfCorrespondingToRevision)
@@ -809,8 +809,8 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         .map(_.sorted)
       queryWhen <- unboundedInstantTrials
       laterAsOfs <- api.sequences(asOfs.zip(asOfs.tail :+ asOfs.last.plusSeconds(10L)).map {
-        case (earlier, later) if earlier isBefore later =>
-          api.longs(earlier.getEpochSecond, later.getEpochSecond - 1).map(Instant.ofEpochSecond).filter(_ isAfter earlier)
+        case (earlier, later) if earlier.isBefore(later) =>
+          api.longs(earlier.getEpochSecond, later.getEpochSecond - 1).map(Instant.ofEpochSecond).filter(_.isAfter(earlier))
         case (earlier, _) => api.only(earlier)
       })
     } yield HistoryConsistencyTestCase(
@@ -841,7 +841,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
               (earlierAsOfCorrespondingToRevision, revision),
               laterAsOfSharingTheSameRevisionAsTheEarlierOne
             ) <- asOfs zip revisions zip laterAsOfs
-            if earlierAsOfCorrespondingToRevision isBefore laterAsOfSharingTheSameRevisionAsTheEarlierOne
+            if earlierAsOfCorrespondingToRevision.isBefore(laterAsOfSharingTheSameRevisionAsTheEarlierOne)
 
             baselineScope = world
               .scopeFor(queryWhen, earlierAsOfCorrespondingToRevision)
@@ -893,8 +893,8 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         .map(_.sorted)
       queryWhen <- unboundedInstantTrials
       laterAsOfs <- api.sequences(asOfs.zip(asOfs.tail :+ asOfs.last.plusSeconds(10L)).map {
-        case (earlier, later) if earlier isBefore later =>
-          api.longs(earlier.getEpochSecond, later.getEpochSecond - 1).map(Instant.ofEpochSecond).filter(_ isAfter earlier)
+        case (earlier, later) if earlier.isBefore(later) =>
+          api.longs(earlier.getEpochSecond, later.getEpochSecond - 1).map(Instant.ofEpochSecond).filter(_.isAfter(earlier))
         case (earlier, _) => api.only(earlier)
       })
     } yield NextRevisionConsistencyTestCase(
@@ -925,7 +925,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
               (earlierAsOfCorrespondingToRevision, revision),
               laterAsOfSharingTheSameRevisionAsTheEarlierOne
             ) <- asOfs zip revisions zip laterAsOfs
-            if earlierAsOfCorrespondingToRevision isBefore laterAsOfSharingTheSameRevisionAsTheEarlierOne
+            if earlierAsOfCorrespondingToRevision.isBefore(laterAsOfSharingTheSameRevisionAsTheEarlierOne)
 
             baselineScope = world
               .scopeFor(queryWhen, earlierAsOfCorrespondingToRevision)
@@ -1078,7 +1078,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[StrictlyIncreasingSequenceConsumer](when)(
               itemId,
-              { item: StrictlyIncreasingSequenceConsumer =>
+              { (item: StrictlyIncreasingSequenceConsumer) =>
                 item.consume(step)
               }
             )
@@ -1325,7 +1325,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
                   _.thePartNoLaterThan(queryWhen)
                 )
                 Seq(referringHistory: ReferringHistory) =
-                  referringHistoriesFrom(scope)
+                  referringHistoriesFrom(scope): @unchecked
                 if referringHistory.referencedHistories
                   .get(referencedHistoryId)
                   .exists(!_.asInstanceOf[ItemExtensionApi].isGhost)
@@ -1429,7 +1429,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
                   queryWhen
                 ))
               Seq(referringHistory: ReferringHistory) =
-                referringHistoriesFrom(scope)
+                referringHistoriesFrom(scope): @unchecked
               if referringHistory.referencedHistories
                 .get(referencedHistoryId)
                 .exists(!_.asInstanceOf[ItemExtensionApi].isGhost)
@@ -1695,7 +1695,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
                   _.doesNotExistAt(queryWhen)
                 )
                 Seq(referringHistory: ReferringHistory) =
-                  referringHistoriesFrom(scope)
+                  referringHistoriesFrom(scope): @unchecked
                 if referringHistory.referencedHistories
                   .get(referencedHistoryId)
                   .exists(!_.asInstanceOf[ItemExtensionApi].isGhost)
@@ -1761,7 +1761,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
 
           val checks = for {
             RecordingsNoLaterThan(
-              referencedHistoryId: History#Id,
+              referencedHistoryId,
               _,
               _,
               _,
@@ -1890,7 +1890,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
 
           val checks = for {
             RecordingsNoLaterThan(
-              referencedHistoryId: History#Id,
+              referencedHistoryId,
               _,
               _,
               _,
@@ -2319,7 +2319,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
       if 1 < asOfs.toSet.size
       candidateIndicesToStartATranspose =
         asOfs.zip(asOfs.tail).zipWithIndex filter {
-          case ((first, second), index) => first isBefore second
+          case ((first, second), index) => first.isBefore(second)
         } map (_._2)
       indexOfFirstAsOfBeingTransposed <- api.choose(candidateIndicesToStartATranspose)
     } yield (
@@ -2339,12 +2339,16 @@ trait WorldBehaviours extends WorldBehavioursSupport {
             asOfs.splitAt(indexOfFirstAsOfBeingTransposed) match {
               case (
                     asOfsBeforeTransposition,
-                    Seq(first, second, asOfsAfterTransposition @ _*)
+                    Seq(first, second, asOfsAfterTransposition*)
                   ) =>
                 asOfsBeforeTransposition ++ Seq(
                   second,
                   first
                 ) ++ asOfsAfterTransposition
+              case other =>
+                throw new IllegalStateException(
+                  s"Expected at least two elements after transposition index $indexOfFirstAsOfBeingTransposed, got: $other"
+                )
             }
 
           assertThrows(
@@ -2426,10 +2430,14 @@ trait WorldBehaviours extends WorldBehavioursSupport {
             case Nil => Nil
           }
 
-          val asOfAndNextRevisionPairs = (List(
-            expectedAsOfBeforeInitialRevision -> (World.initialRevision -> World.initialRevision)
-          ) /: asOfs
-            .map(Finite(_)))(asOfAndNextRevisionPairs_) reverse
+          val asOfAndNextRevisionPairs = asOfs
+            .map(Finite(_))
+            .foldLeft(
+              List(
+                expectedAsOfBeforeInitialRevision -> (World.initialRevision -> World.initialRevision)
+              )
+            )(asOfAndNextRevisionPairs_)
+            .reverse
 
           val checksViaNextRevision = for {
             (
@@ -2969,7 +2977,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
                 val consistentButLooselyTypedChange =
                   Change.forOneItem[FooHistory](
                     fooHistoryId,
-                    { fooHistory: FooHistory =>
+                    { (fooHistory: FooHistory) =>
                       fooHistory.property1 = "Hello"
                     }
                   )
@@ -2980,7 +2988,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
                     fooHistoryId
                       .asInstanceOf[AnotherSpecificFooHistory#Id],
                     {
-                      anotherSpecificFooHistory: AnotherSpecificFooHistory =>
+                      (anotherSpecificFooHistory: AnotherSpecificFooHistory) =>
                         anotherSpecificFooHistory.property3 =
                           6 // Have to actually *update* to cause an inconsistency.
                     }
@@ -3582,7 +3590,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[IntegerHistory](when)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = step
               }
             )
@@ -3618,7 +3626,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
             initialEventId,
             Change.forOneItem[IntegerHistory](annihilationWhen)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = -1
               }
             ),
@@ -3669,7 +3677,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[IntegerHistory](when)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = step
               }
             )
@@ -3681,7 +3689,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[IntegerHistory](when)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = step
               }
             )
@@ -3747,7 +3755,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[IntegerHistory](when)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = step
               }
             )
@@ -3820,7 +3828,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[IntegerHistory](when)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = step
               }
             )
@@ -3832,7 +3840,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           Finite(when) -> Change
             .forOneItem[IntegerHistory](when)(
               itemId,
-              { item: IntegerHistory =>
+              { (item: IntegerHistory) =>
                 item.integerProperty = step
               }
             )
@@ -4227,7 +4235,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
               subsections: Seq[
                 (
                     (
-                        List[WorldBehavioursSupport#RecordingsForAnId],
+                        List[WorldBehavioursSupport.RecordingsForAnId],
                         Seq[
                           Seq[
                             (
@@ -4241,7 +4249,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
                 )
               ],
               maximumEventIdFromPreviousSubsection: intersperseObsoleteEvents.EventId
-          ): LazyList[(World.Revision, List[WorldBehavioursSupport#RecordingsForAnId])] =
+          ): LazyList[(World.Revision, List[WorldBehavioursSupport.RecordingsForAnId])] =
             subsections match {
               case (
                     (

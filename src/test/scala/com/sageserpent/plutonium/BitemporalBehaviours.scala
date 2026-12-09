@@ -16,12 +16,12 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.{Test, TestFactory}
 
 import java.time.Instant
-import scala.reflect.runtime.universe.TypeTag
+import scala.reflect.ClassTag
 import scala.util.Using
 
 object BitemporalBehaviours {
   case class PopulatedScopeTestCase(
-      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+      recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
       bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
@@ -479,7 +479,7 @@ trait BitemporalBehaviours extends WorldBehavioursSupport {
   }
 
   private trait HistoryTypeCheck {
-    def apply[AHistory <: History: TypeTag]: Unit
+    def apply[AHistory <: History: ClassTag]: Unit
   }
 
   @TestFactory
@@ -490,7 +490,7 @@ trait BitemporalBehaviours extends WorldBehavioursSupport {
         val allIds = testCase.recordingsGroupedById.map(_.historyId).toSet
 
         checkAcrossHistoryTypes(new HistoryTypeCheck {
-          override def apply[AHistory <: History: TypeTag]: Unit = {
+          override def apply[AHistory <: History: ClassTag]: Unit = {
             val itemsFromWildcardQuery =
               scope.render(Bitemporal.wildcard[AHistory]()).toSet
 
@@ -523,7 +523,7 @@ trait BitemporalBehaviours extends WorldBehavioursSupport {
             .toSet
 
         checkAcrossHistoryTypes(new HistoryTypeCheck {
-          override def apply[AHistory <: History: TypeTag]: Unit = {
+          override def apply[AHistory <: History: ClassTag]: Unit = {
             for (id <- idsInExistence) {
               val itemsFromSpecificQuery =
                 scope.render(Bitemporal.withId[AHistory](id))
@@ -547,7 +547,7 @@ trait BitemporalBehaviours extends WorldBehavioursSupport {
             .toSet
 
         checkAcrossHistoryTypes(new HistoryTypeCheck {
-          override def apply[AHistory <: History: TypeTag]: Unit = {
+          override def apply[AHistory <: History: ClassTag]: Unit = {
             for (id <- idsInExistence) {
               val itemsFromSpecificQuery =
                 scope.render(Bitemporal.withId[AHistory](id))
@@ -576,7 +576,7 @@ trait BitemporalBehaviours extends WorldBehavioursSupport {
             .toSet
 
         checkAcrossHistoryTypes(new HistoryTypeCheck {
-          override def apply[AHistory <: History: TypeTag]: Unit = {
+          override def apply[AHistory <: History: ClassTag]: Unit = {
             for (id <- idsInExistence) {
               val bitemporalQueryOne = Bitemporal.withId[AHistory](id)
               val bitemporalQueryTwo = Bitemporal.withId[AHistory](id)
@@ -610,7 +610,7 @@ trait BitemporalBehaviours extends WorldBehavioursSupport {
         val allIds = testCase.recordingsGroupedById.map(_.historyId).toSet
 
         checkAcrossHistoryTypes(new HistoryTypeCheck {
-          override def apply[AHistory <: History: TypeTag]: Unit = {
+          override def apply[AHistory <: History: ClassTag]: Unit = {
             for (id <- allIds) {
               val query = Bitemporal.withId[AHistory](id)
               assert(scope.render(query).toSet.size == scope.numberOf(query))
@@ -633,7 +633,7 @@ trait BitemporalBehaviours extends WorldBehavioursSupport {
   def aBitemporalQueryShouldIncludeInstancesOfSubtypes(): DynamicTests =
     mixedScopeTestCaseTrials.withLimit(100).dynamicTests { testCase =>
       withPopulatedScope(testCase) { scope =>
-        def itemsFromWildcardQuery[AHistory <: History: TypeTag]: Set[AHistory] =
+        def itemsFromWildcardQuery[AHistory <: History: ClassTag]: Set[AHistory] =
           scope.render(Bitemporal.wildcard[AHistory]()).toSet
 
         val allIds = testCase.recordingsGroupedById.map(_.historyId).toSet
@@ -651,7 +651,7 @@ trait BitemporalBehaviours extends WorldBehavioursSupport {
 
         for (id <- allIds) {
           def itemsFromQueryById[
-              AHistory >: MoreSpecificFooHistory <: History: TypeTag
+              AHistory >: MoreSpecificFooHistory <: History: ClassTag
           ]: Set[AHistory] =
             scope.render(Bitemporal.withId[AHistory](id)).toSet
 

@@ -55,8 +55,8 @@ trait ItemStateStorage { itemStateStorageObject =>
   protected type ItemSuperType
   protected val clazzOfItemSuperType: Class[ItemSuperType]
 
-  implicit def kryoEnhancement(kryo: Kryo) = new AnyRef {
-    def isDealingWithTopLevelObject = 1 == kryo.getDepth
+  implicit class KryoEnhancement(val kryo: Kryo) {
+    def isDealingWithTopLevelObject: Boolean = 1 == kryo.getDepth
 
     // NOTE: we have to cache the serializer so that it remains associated with
     // the Kryo instance it was created with - this is because some of the Kryo
@@ -64,11 +64,11 @@ trait ItemStateStorage { itemStateStorageObject =>
     // pick it up from the chain of calls resulting from an initial
     // (de)serialization. The field and argument references *must* refer to the
     // same Kryo instance though, otherwise things will go wrong.
-    def underlyingSerializerFor(clazz: Class[_]) = {
+    def underlyingSerializerFor(clazz: Class[?]): Serializer[?] = {
       val context = kryo.getContext
         .asInstanceOf[ObjectMap[Any, Any]] // Ugh! This will work in practice because the type parameters to 'ObjectMap' are a lie anyway.
       val key = clazz -> itemStateStorageObject
-      if (context.containsKey(key)) context.get(key)
+      if (context.containsKey(key)) context.get(key).asInstanceOf[Serializer[?]]
       else {
         val serializer = defaultSerializerFactory.newSerializer(kryo, clazz)
         context.put(key, serializer)
@@ -82,13 +82,13 @@ trait ItemStateStorage { itemStateStorageObject =>
     ](None)
 
   private val defaultSerializerFactory =
-    new ReflectionSerializerFactory(classOf[FieldSerializer[_]])
+    new ReflectionSerializerFactory(classOf[FieldSerializer[?]])
   private val serializerThatDirectlyEncodesInterItemReferences =
     new Serializer[ItemSuperType] {
       override def read(
           kryo: Kryo,
           input: Input,
-          itemType: Class[_ <: ItemSuperType]
+          itemType: Class[? <: ItemSuperType]
       ): ItemSuperType =
         if (kryo.isDealingWithTopLevelObject)
           kryo
@@ -96,8 +96,7 @@ trait ItemStateStorage { itemStateStorageObject =>
             .asInstanceOf[Serializer[ItemSuperType]]
             .read(kryo, input, itemType)
         else {
-          val (uniqueItemSpecification, lifecycleUUID)
-              : (UniqueItemSpecification, UUID) =
+          val (uniqueItemSpecification, lifecycleUUID) =
             kryo
               .readClassAndObject(input)
               .asInstanceOf[(UniqueItemSpecification, UUID)]
@@ -171,7 +170,7 @@ trait ItemStateStorage { itemStateStorageObject =>
                 val underlyingInstantiator =
                   originalInstantiatorStrategy.newInstantiatorOf[T](clazz)
 
-                override def newInstance() = {
+                override def newInstance(): T = {
                   if (result.isDealingWithTopLevelObject) {
                     createDeserializationTargetItem[T]
                   } else {
@@ -229,7 +228,7 @@ trait ItemStateStorage { itemStateStorageObject =>
       lifecycleUUID: UUID
   ): Item =
     itemDeserializationThreadContextAccess.value.get
-      .relatedItemFor(uniqueItemSpecification, lifecycleUUID)
+      .relatedItemFor[Item](uniqueItemSpecification, lifecycleUUID)
 
   private def createDeserializationTargetItem[Item]: Item =
     itemDeserializationThreadContextAccess.value.get
@@ -238,10 +237,10 @@ trait ItemStateStorage { itemStateStorageObject =>
   trait ReconstitutionContext {
     private val itemsKeyedByUniqueItemSpecification
         : StorageKeyedByUniqueItemSpecification =
-      new StorageKeyedByUniqueItemSpecification
+      mutable.HashMap.empty
     private val annihilatedItemsKeyedByLifecycleUUID
         : StorageKeyedByLifecycleUUID =
-      new StorageKeyedByLifecycleUUID
+      mutable.HashMap.empty
 
     def blobStorageTimeslice: BlobStorage.SnapshotRetrievalApi[
       SnapshotBlob
@@ -274,7 +273,7 @@ trait ItemStateStorage { itemStateStorageObject =>
         lifecycleUUID: UUID,
         itemStateUpdateKey: Option[ItemStateUpdateKey]
     ): Item = {
-      val item: Item = createItemFor(
+      val item: Item = createItemFor[Item](
         uniqueItemSpecification,
         lifecycleUUID,
         itemStateUpdateKey
@@ -439,7 +438,7 @@ trait ItemStateStorage { itemStateStorageObject =>
           : Item =
         uniqueItemSpecificationAccess.value.get match {
           case (uniqueItemSpecification, lifecycleUUID, itemStateUpdateKey) =>
-            createAndStoreItem(
+            createAndStoreItem[Item](
               uniqueItemSpecification,
               lifecycleUUID,
               itemStateUpdateKey
@@ -447,9 +446,9 @@ trait ItemStateStorage { itemStateStorageObject =>
         }
     }
 
-    private class StorageKeyedByUniqueItemSpecification
-        extends mutable.HashMap[UniqueItemSpecification, Any]
+    private type StorageKeyedByUniqueItemSpecification =
+      mutable.HashMap[UniqueItemSpecification, Any]
 
-    private class StorageKeyedByLifecycleUUID extends mutable.HashMap[UUID, Any]
+    private type StorageKeyedByLifecycleUUID = mutable.HashMap[UUID, Any]
   }
 }
