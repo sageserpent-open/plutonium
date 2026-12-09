@@ -33,7 +33,7 @@ case class Timeline(
     blobStorage: Timeline.BlobStorage = BlobStorageReferenceImplementation
       .empty[ItemStateUpdateTime, SnapshotBlob]
 ) {
-  def revise(events: collection.Map[_ <: EventId, Option[Event]]): Timeline = {
+  def revise(events: collection.Map[? <: EventId, Option[Event]]): Timeline = {
     val ItemStateUpdatesDelta(
       allEventsForNewTimeline,
       itemStateUpdateKeysThatNeedToBeRevoked,
@@ -74,7 +74,7 @@ case class Timeline(
             def successorsOf(
                 itemStateUpdateKey: ItemStateUpdateKey
             ): Set[ItemStateUpdateKey] =
-              Set(itemStateUpdatesDag.successors(itemStateUpdateKey): _*)
+              Set(itemStateUpdatesDag.successors(itemStateUpdateKey)*)
 
             itemStateUpdate match {
               case ItemStateAnnihilation(annihilation) =>
@@ -94,6 +94,10 @@ case class Timeline(
                     case Decomp(Some(context), remainder) =>
                       context
                         .copy(inAdj = Vector(() -> ancestorKey)) & remainder
+                    case Decomp(None, _) =>
+                      throw new IllegalStateException(
+                        s"Missing DAG node for item state update key: $itemStateUpdateKey"
+                      )
                   }
 
                 val keysStartingNewLifecycleIfThisAnnihilationIsNotAlreadyADependencyInTheDag
@@ -154,6 +158,10 @@ case class Timeline(
                       context.copy(inAdj =
                         (ancestorItemStateUpdates union discoveredReadDependencies) map (() -> _) toVector
                       ) & remainder
+                    case Decomp(None, _) =>
+                      throw new IllegalStateException(
+                        s"Missing DAG node for item state update key: $itemStateUpdateKey"
+                      )
                   }
 
                 val successorsAccordingToPreviousRevision
@@ -275,7 +283,7 @@ case class Timeline(
               itemStateUpdateKey = key,
               isAlreadyReferencedAsADependencyInTheDag = false
             ) -> key
-          ): _*
+          )*
       )
 
     if (itemStateUpdatesToApply.nonEmpty) {

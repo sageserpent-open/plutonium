@@ -109,7 +109,7 @@ When adding or updating property-based tests, follow these conventions:
 ## Future Directions (Project Reboot)
 
 Based on [Issue #71](https://github.com/sageserpent-open/plutonium/issues/71), the project is heading towards:
-1.  **Scala 3 Modernization**: Plutonium has been migrated to Scala 3.9 LTS (`3.9.0`); follow-up cleanup can adopt idiomatic Scala 3 syntax (`Class[?]`, `x*`, `given`/`using`) and replace `CrossVersion.for3Use2_13` once `quiver` (or an alternative DAG library) publishes for Scala 3.
+1.  **Scala 3 Modernization**: Plutonium has been migrated to Scala 3.9 LTS (`3.9.0`) with zero compiler warnings under `-deprecation -feature`; follow-up cleanup can replace `CrossVersion.for3Use2_13` once `quiver` (or an alternative DAG library) publishes for Scala 3.
 2.  **Code Cleanup**: Streamlining the multiple `World` implementations and improving the mix of functional/imperative code.
 3.  **Performance Improvements**: Refining the efficient implementations and potentially revisiting storage backends.
 

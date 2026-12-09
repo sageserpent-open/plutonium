@@ -33,7 +33,7 @@ private[plutonium] trait ProxyFactory {
 
   val isForRecordingOnly: Boolean
 
-  val acquiredStateClazz: Class[_ <: AcquiredState]
+  val acquiredStateClazz: Class[? <: AcquiredState]
 
   val proxySuffix: String
   val uniqueItemSpecificationPropertyForRecording =
@@ -41,7 +41,7 @@ private[plutonium] trait ProxyFactory {
       classOf[Recorder].getMethod("uniqueItemSpecification")
     )
   private val cachedProxyClasses
-      : scala.collection.mutable.Map[Class[_], Class[_]] =
+      : scala.collection.mutable.Map[Class[?], Class[?]] =
     mutable.Map.empty
   private val nonMutableMembersThatCanAlwaysBeReadFrom =
     (classOf[ItemExtensionApi].getMethods ++ classOf[
@@ -85,7 +85,7 @@ private[plutonium] trait ProxyFactory {
         s"Attempt to create an instance of an abstract class '$clazz' for id: '${uniqueItemSpecification.id}'."
       )
     }
-    val proxy = proxyClazz.newInstance().asInstanceOf[Item]
+    val proxy = proxyClazz.getDeclaredConstructor().newInstance().asInstanceOf[Item]
 
     proxy
       .asInstanceOf[StateAcquisition[AcquiredState]]
@@ -96,7 +96,7 @@ private[plutonium] trait ProxyFactory {
 
   private def proxyClassFor(
       uniqueItemSpecification: UniqueItemSpecification
-  ): Class[_] =
+  ): Class[?] =
     // NOTE: using 'synchronized' is rather hokey, but there are subtle issues
     // with using the likes of 'TrieMap.getOrElseUpdate' due to the initializer
     // block being executed more than once, even though the map is indeed thread
@@ -109,7 +109,7 @@ private[plutonium] trait ProxyFactory {
       )
     }
 
-  private def createProxyClass(clazz: Class[_]): Class[_] = {
+  private def createProxyClass(clazz: Class[?]): Class[?] = {
     val builder = byteBuddy
       .`with`(new NamingStrategy.AbstractBase {
         override def name(superClass: TypeDescription): String =
@@ -146,9 +146,9 @@ private[plutonium] trait ProxyFactory {
         .firstMethodIsOverrideCompatibleWithSecond(method, exclusionMethod)
     })
 
-  protected def configureInterceptions(builder: Builder[_]): Builder[_]
+  protected def configureInterceptions(builder: Builder[?]): Builder[?]
 
-  protected def additionalInterfaces: Array[Class[_]]
+  protected def additionalInterfaces: Array[Class[?]]
 
   private[plutonium] object id {
     @RuntimeType

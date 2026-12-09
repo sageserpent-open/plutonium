@@ -99,6 +99,10 @@ object WorldBehavioursSupport {
       eventWhens zip (if (numberOfChanges < eventWhens.size)
                         changes :+ annihilationFor(eventWhens.last match {
                           case Finite(definiteWhen) => definiteWhen
+                          case other =>
+                            throw new IllegalStateException(
+                              s"Expected finite annihilation time, got: $other"
+                            )
                         })
                       else
                         changes)
@@ -259,7 +263,7 @@ trait WorldBehavioursSupport {
 
   import WorldBehavioursSupport._
 
-  def restrictedStrings = api.choose('a' to 'z').several[String]
+  def restrictedStrings = api.choose('a' to 'z').collections[String]
 
   // Replacement for SharedGenerators
 
@@ -551,7 +555,7 @@ trait WorldBehavioursSupport {
       .flatMap(shuffledEventsPerItem =>
         api.pickAlternatelyFrom(
           shrinkToRoundRobin = true,
-          shuffledEventsPerItem: _*
+          shuffledEventsPerItem*
         )
       )
   }
@@ -642,7 +646,7 @@ trait WorldBehavioursSupport {
       events = pieceOfHistory map { case (recording, eventId) =>
         eventId -> (for ((_, change) <- recording) yield change)
       } toSeq
-    } yield () => world.revise(TreeMap(events: _*), asOfsIterator.next())
+    } yield () => world.revise(TreeMap(events*), asOfsIterator.next())
   }
 
   def liftRecordings(
@@ -693,7 +697,7 @@ trait WorldBehavioursSupport {
   def mixedRecordingsGroupedByIdTrials(
                                         faulty: Boolean = false,
                                         forbidAnnihilations: Boolean
-                                      ): Trials[List[RecordingsForAPhoenixId with RecordingsForAnIdContracts]] = {
+                                      ): Trials[List[RecordingsForAPhoenixId & RecordingsForAnIdContracts]] = {
     val leftHandDataSamplesForAnIdTrials = api.alternateWithWeights(
       Seq(
         1 -> dataSamplesForAnIdTrials[FooHistory](
@@ -1007,7 +1011,7 @@ trait WorldBehavioursSupport {
     def apply[HId](
         historyIdTrials: Trials[HId],
         dataSampleTrials: Trials[
-          (_, (Unbounded[Instant], HId) => Event)
+          (?, (Unbounded[Instant], HId) => Event)
         ]*
     )(implicit classTag: ClassTag[AHistory]): Trials[(
         HId,
@@ -1104,7 +1108,7 @@ trait WorldBehavioursSupport {
         )
       ],
       forbidAnnihilations: Boolean = false
-  ): Trials[List[RecordingsForAPhoenixId with RecordingsForAnIdContracts]] = {
+  ): Trials[List[RecordingsForAPhoenixId & RecordingsForAnIdContracts]] = {
     val recordingsForAnIdTrials = for {
       (
         historyId,

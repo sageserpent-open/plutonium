@@ -23,11 +23,11 @@ object AllEventsImplementation {
   type Lifecycles         = RangedSeq[Lifecycle, Split[ItemStateUpdateTime]]
   type LifecyclesById     = Map[Any, Lifecycles]
 
-  implicit def closedOpenEndPoints(
-      lifecycle: Lifecycle
-  ): (Split[ItemStateUpdateTime], Split[ItemStateUpdateTime]) =
-    Split.alignedWith(lifecycle.startTime: ItemStateUpdateTime) -> Split
-      .upperBoundOf(lifecycle.endTime)
+  implicit val closedOpenEndPoints
+      : Lifecycle => (Split[ItemStateUpdateTime], Split[ItemStateUpdateTime]) =
+    lifecycle =>
+      Split.alignedWith(lifecycle.startTime: ItemStateUpdateTime) -> Split
+        .upperBoundOf(lifecycle.endTime)
   val maxNumberOfIdsToSample = 100
   // TODO - can we get rid of this? As long as the support for a closed-open
   // interval exists, maybe we don't need an explicit end time?
@@ -37,7 +37,7 @@ object AllEventsImplementation {
   val noLifecycles = RangedSeq.empty[Lifecycle, Split[ItemStateUpdateTime]]
 
   private def removeClazzForEvent(
-      clazzes: Map[Class[_], Revision],
+      clazzes: Map[Class[?], Revision],
       annulledEvent: IndivisibleEvent
   ) = {
     val clazz = annulledEvent.uniqueItemSpecification.clazz
@@ -53,16 +53,16 @@ object AllEventsImplementation {
     val endTime: ItemStateUpdateTime
 
     val uniqueItemSpecification: UniqueItemSpecification
-    val clazzes: Map[Class[_], Int]
+    val clazzes: Map[Class[?], Int]
     val eventsArrangedInReverseTimeOrder
         : SortedMap[ItemStateUpdateKey, IndivisibleEvent]
     val itemStateUpdateTimesByEventId: Map[EventId, Set[ItemStateUpdateKey]]
 
     def id: Any
 
-    def lowerBoundClazz: Class[_]
+    def lowerBoundClazz: Class[?]
 
-    def upperBoundClazz: Class[_]
+    def upperBoundClazz: Class[?]
 
     def annul(eventId: EventId): Option[Lifecycle]
 
@@ -141,7 +141,7 @@ object AllEventsImplementation {
       require(lifecyclesById.contains(id))
       require(
         lifecyclesById(id)
-          .filterOverlaps(this)
+          .filterOverlaps(closedOpenEndPoints(this))
           .contains(this)
       )
       super.itemStateUpdates(lifecyclesById)
@@ -149,7 +149,7 @@ object AllEventsImplementation {
   }
 
   case class LifecycleImplementation(
-      clazzes: Map[Class[_], Int],
+      clazzes: Map[Class[?], Int],
       eventsArrangedInReverseTimeOrder: SortedMap[
         ItemStateUpdateKey,
         IndivisibleEvent
@@ -177,11 +177,12 @@ object AllEventsImplementation {
         eventsArrangedInReverseTimeOrder.contains
       )
       val preservedEvents =
-        (eventsArrangedInReverseTimeOrder /: itemStateUpdateTimes)(_ - _)
+        itemStateUpdateTimes.foldLeft(eventsArrangedInReverseTimeOrder)(_ - _)
       if (preservedEvents.nonEmpty) {
         val annulledEvents =
           itemStateUpdateTimes map eventsArrangedInReverseTimeOrder.apply
-        val preservedClazzes = (clazzes /: annulledEvents)(removeClazzForEvent)
+        val preservedClazzes =
+          annulledEvents.foldLeft(clazzes)(removeClazzForEvent)
         val preservedItemStateUpdateTimesByEventId =
           itemStateUpdateTimesByEventId - eventId
         Some(
@@ -206,9 +207,10 @@ object AllEventsImplementation {
               whenTheLastEventInTheOtherLifecycleTakesPlace
             ) =>
           val eventsFromTheOtherForEarlierLifecycle =
-            another.eventsArrangedInReverseTimeOrder.from(whenThisLifecycleEnds)
+            another.eventsArrangedInReverseTimeOrder
+              .rangeFrom(whenThisLifecycleEnds)
           val eventsFromTheOtherForLaterLifecycle =
-            another.eventsArrangedInReverseTimeOrder.until(
+            another.eventsArrangedInReverseTimeOrder.rangeUntil(
               whenThisLifecycleEnds
             )
 
@@ -239,10 +241,10 @@ object AllEventsImplementation {
             ) =>
           val eventsFromThisForEarlierLifecycle =
             this.eventsArrangedInReverseTimeOrder
-              .from(whenTheOtherLifecycleEnds)
+              .rangeFrom(whenTheOtherLifecycleEnds)
           val eventsFromThisForLaterLifecycle =
             this.eventsArrangedInReverseTimeOrder
-              .until(whenTheOtherLifecycleEnds)
+              .rangeUntil(whenTheOtherLifecycleEnds)
 
           LifecycleSplit(
             fuse(
@@ -323,7 +325,7 @@ object AllEventsImplementation {
       ) || this.lowerBoundClazz
         .isAssignableFrom(another.lowerBoundClazz)
 
-    def lowerBoundClazz: Class[_] = clazzes.keys.reduce[Class[_]] {
+    def lowerBoundClazz: Class[?] = clazzes.keys.reduce[Class[?]] {
       case (first, second) =>
         if (second.isAssignableFrom(first)) first else second
     }
@@ -333,7 +335,7 @@ object AllEventsImplementation {
         .isAssignableFrom(another.upperBoundClazz) || another.upperBoundClazz
         .isAssignableFrom(this.upperBoundClazz)
 
-    def upperBoundClazz: Class[_] = clazzes.keys.reduce[Class[_]] {
+    def upperBoundClazz: Class[?] = clazzes.keys.reduce[Class[?]] {
       case (first, second) =>
         if (second.isAssignableFrom(first)) second else first
     }
@@ -579,7 +581,7 @@ object AllEventsImplementation {
         ] = CheapKnockOffPriorityMap[Lifecycle, ItemStateUpdateTime](
           newLifecycles.toSeq.map(lifecycle =>
             lifecycle -> lifecycle.startTime
-          ): _*
+          )*
         )
     ): CalculationState = {
       priorityQueueOfLifecyclesConsideredForFusionOrAddition
@@ -596,7 +598,9 @@ object AllEventsImplementation {
                   candidateForFusion.startTime: ItemStateUpdateTime
                 )
                 val endTime = Split.alignedWith(candidateForFusion.endTime)
-                (lifecycle.filterOverlaps(candidateForFusion) ++ lifecycle
+                (lifecycle.filterOverlaps(
+                  closedOpenEndPoints(candidateForFusion)
+                ) ++ lifecycle
                   .filterIncludes(startTime -> startTime) ++ lifecycle
                   .filterIncludes(endTime -> endTime)).toSeq.distinct
                   .filterNot(
@@ -709,11 +713,9 @@ object AllEventsImplementation {
                     newLifecycles = candidatesForFusionWithRefinedLowerBound,
                     lifecyclesById = lifecyclesById.updated(
                       itemId,
-                      ((lifecyclesById(
-                        itemId
-                      ) - candidateForFusion) /: candidatesForFusionWithRefinedLowerBound)(
-                        _ + _
-                      )
+                      candidatesForFusionWithRefinedLowerBound.foldLeft(
+                        lifecyclesById(itemId) - candidateForFusion
+                      )(_ + _)
                     )
                   )
                 )
@@ -789,7 +791,7 @@ object AllEventsImplementation {
         itemStateUpdateTime: ItemStateUpdateTime,
         uniqueItemSpecification: UniqueItemSpecification,
         lifecyclesById: LifecyclesById
-    ): Class[_] = {
+    ): Class[?] = {
       lifecycleFor(
         itemStateUpdateTime,
         uniqueItemSpecification,
@@ -848,10 +850,10 @@ object AllEventsImplementation {
     def apply(
         retainedEvents: SortedMap[ItemStateUpdateKey, IndivisibleEvent],
         trimmedEvents: SortedMap[ItemStateUpdateKey, IndivisibleEvent],
-        clazzes: Map[Class[_], Int],
+        clazzes: Map[Class[?], Int],
         itemStateUpdateTimesByEventId: Map[EventId, Set[ItemStateUpdateKey]]
     ): Lifecycle = {
-      val retainedClazzes = (clazzes /: trimmedEvents) {
+      val retainedClazzes = trimmedEvents.foldLeft(clazzes) {
         case (clazzes, (_, annulledEvent)) =>
           removeClazzForEvent(clazzes, annulledEvent)
       }
@@ -932,7 +934,7 @@ class AllEventsImplementation(
   }
 
   override def revise(
-      events: collection.Map[_ <: EventId, Option[Event]]
+      events: collection.Map[? <: EventId, Option[Event]]
   ): ItemStateUpdatesDelta[AllEventsType] = {
     val initialCalculationState =
       CalculationState(
@@ -944,7 +946,7 @@ class AllEventsImplementation(
     val eventIdsToRevoke = events.keys
 
     val calculationStateAfterAnnulments =
-      (initialCalculationState /: eventIdsToRevoke) {
+      eventIdsToRevoke.foldLeft(initialCalculationState) {
         case (calculationState, eventId) =>
           calculationState.flatMap(annul(_, eventId))
       }
@@ -971,7 +973,7 @@ class AllEventsImplementation(
           defunctLifecycles = Set.empty,
           newLifecycles = simpleLifecyclesForNewAndModifiedEvents.toSet,
           lifecyclesById =
-            (lifecyclesById /: simpleLifecyclesForNewAndModifiedEvents)(
+            simpleLifecyclesForNewAndModifiedEvents.foldLeft(lifecyclesById)(
               addLifecycle
             )
         )
@@ -1041,7 +1043,9 @@ class AllEventsImplementation(
       lifecycleFootprintPerEvent -- allEventIdsBookedIn
 
     val finalLifecycleFootprintPerEvent =
-      (lifecycleFootprintPerEventWithoutEventIdsForThisRevisionBooking /: newAndModifiedEvents) {
+      newAndModifiedEvents.foldLeft(
+        lifecycleFootprintPerEventWithoutEventIdsForThisRevisionBooking
+      ) {
         case (lifecycleFootprintPerEvent, (eventId, event)) =>
           lifecycleFootprintPerEvent + (eventId -> eventFootprintFrom(event))
       }
@@ -1099,10 +1103,12 @@ class AllEventsImplementation(
               lifecyclesIncludingEventId.flatMap(_.annul(eventId))
 
             val otherLifecycles =
-              (lifecycles /: lifecyclesIncludingEventId)(_ - _)
+              lifecyclesIncludingEventId.foldLeft(lifecycles)(_ - _)
 
             (
-              itemId -> (otherLifecycles /: lifecyclesWithAnnulments)(_ + _),
+              itemId -> lifecyclesWithAnnulments.foldLeft(otherLifecycles)(
+                _ + _
+              ),
               lifecyclesWithAnnulments,
               lifecyclesIncludingEventId
             )
@@ -1110,7 +1116,8 @@ class AllEventsImplementation(
 
         CalculationState(
           defunctLifecycles = defunctLifecycles.flatten.toSet,
-          newLifecycles = (Set.empty[Lifecycle] /: changedLifecycles)(_ ++ _),
+          newLifecycles =
+            changedLifecycles.foldLeft(Set.empty[Lifecycle])(_ ++ _),
           lifecyclesById =
             lifecyclesWithIrrelevantIds ++ lifecyclesByIdWithAnnulments
               .filter(_._2.nonEmpty)
@@ -1197,8 +1204,8 @@ class AllEventsImplementation(
               Ordering[ItemStateUpdateTime].lteq(lifecycle.endTime, cutoff)
             )
 
-        id -> (noLifecycles /: (retainedUnchangedLifecycles ++ retainedTrimmedLifecycles
-          .flatMap(_.retainUpTo(when))))(_ + _)
+        id -> (retainedUnchangedLifecycles ++ retainedTrimmedLifecycles
+          .flatMap(_.retainUpTo(when))).foldLeft(noLifecycles)(_ + _)
       } filter (_._2.nonEmpty)
     )
   }

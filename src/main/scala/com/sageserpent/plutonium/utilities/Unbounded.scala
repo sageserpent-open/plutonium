@@ -33,8 +33,8 @@ case class Finite[X: Ordering](unlifted: X)
 
 case object NegativeInfinity
   extends Unbounded[Nothing]
-    with Ordered[Unbounded[_ <: Any]] {
-  override def compare(that: Unbounded[_]): Int = that match {
+    with Ordered[Unbounded[? <: Any]] {
+  override def compare(that: Unbounded[?]): Int = that match {
     case NegativeInfinity => 0
     case _                => -1
   }
@@ -42,8 +42,8 @@ case object NegativeInfinity
 
 case object PositiveInfinity
   extends Unbounded[Nothing]
-    with Ordered[Unbounded[_ <: Any]] {
-  override def compare(that: Unbounded[_]): Int = that match {
+    with Ordered[Unbounded[? <: Any]] {
+  override def compare(that: Unbounded[?]): Int = that match {
     case PositiveInfinity => 0
     case _                => 1
   }

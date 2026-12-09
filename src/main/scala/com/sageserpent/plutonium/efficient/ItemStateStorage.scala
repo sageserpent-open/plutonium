@@ -64,11 +64,11 @@ trait ItemStateStorage { itemStateStorageObject =>
     // pick it up from the chain of calls resulting from an initial
     // (de)serialization. The field and argument references *must* refer to the
     // same Kryo instance though, otherwise things will go wrong.
-    def underlyingSerializerFor(clazz: Class[_]): Serializer[_] = {
+    def underlyingSerializerFor(clazz: Class[?]): Serializer[?] = {
       val context = kryo.getContext
         .asInstanceOf[ObjectMap[Any, Any]] // Ugh! This will work in practice because the type parameters to 'ObjectMap' are a lie anyway.
       val key = clazz -> itemStateStorageObject
-      if (context.containsKey(key)) context.get(key).asInstanceOf[Serializer[_]]
+      if (context.containsKey(key)) context.get(key).asInstanceOf[Serializer[?]]
       else {
         val serializer = defaultSerializerFactory.newSerializer(kryo, clazz)
         context.put(key, serializer)
@@ -82,13 +82,13 @@ trait ItemStateStorage { itemStateStorageObject =>
     ](None)
 
   private val defaultSerializerFactory =
-    new ReflectionSerializerFactory(classOf[FieldSerializer[_]])
+    new ReflectionSerializerFactory(classOf[FieldSerializer[?]])
   private val serializerThatDirectlyEncodesInterItemReferences =
     new Serializer[ItemSuperType] {
       override def read(
           kryo: Kryo,
           input: Input,
-          itemType: Class[_ <: ItemSuperType]
+          itemType: Class[? <: ItemSuperType]
       ): ItemSuperType =
         if (kryo.isDealingWithTopLevelObject)
           kryo
@@ -237,10 +237,10 @@ trait ItemStateStorage { itemStateStorageObject =>
   trait ReconstitutionContext {
     private val itemsKeyedByUniqueItemSpecification
         : StorageKeyedByUniqueItemSpecification =
-      new StorageKeyedByUniqueItemSpecification
+      mutable.HashMap.empty
     private val annihilatedItemsKeyedByLifecycleUUID
         : StorageKeyedByLifecycleUUID =
-      new StorageKeyedByLifecycleUUID
+      mutable.HashMap.empty
 
     def blobStorageTimeslice: BlobStorage.SnapshotRetrievalApi[
       SnapshotBlob
@@ -446,9 +446,9 @@ trait ItemStateStorage { itemStateStorageObject =>
         }
     }
 
-    private class StorageKeyedByUniqueItemSpecification
-        extends mutable.HashMap[UniqueItemSpecification, Any]
+    private type StorageKeyedByUniqueItemSpecification =
+      mutable.HashMap[UniqueItemSpecification, Any]
 
-    private class StorageKeyedByLifecycleUUID extends mutable.HashMap[UUID, Any]
+    private type StorageKeyedByLifecycleUUID = mutable.HashMap[UUID, Any]
   }
 }

@@ -7,4 +7,4 @@ object UniqueItemSpecification {
     UniqueItemSpecification(id, classTag[Item].runtimeClass)
 }
 
-case class UniqueItemSpecification(id: Any, clazz: Class[_])
+case class UniqueItemSpecification(id: Any, clazz: Class[?])

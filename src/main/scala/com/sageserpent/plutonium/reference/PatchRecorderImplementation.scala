@@ -145,7 +145,7 @@ abstract class PatchRecorderImplementation(
   private type CandidatePatches = mutable.ArrayBuffer[CandidatePatchTuple]
 
   private class ItemState(
-      initialClazz: Class[_],
+      initialClazz: Class[?],
       private var _itemWouldConflictWithEarlierLifecyclePriorTo: SequenceIndex) {
     def itemWouldConflictWithEarlierLifecyclePriorTo =
       _itemWouldConflictWithEarlierLifecyclePriorTo
@@ -160,14 +160,14 @@ abstract class PatchRecorderImplementation(
 
     private var _upperBoundClazz = initialClazz
 
-    def isInconsistentWith(clazz: Class[_]) =
+    def isInconsistentWith(clazz: Class[?]) =
       this._upperBoundClazz.isAssignableFrom(clazz) && !isFusibleWith(clazz)
 
-    def isFusibleWith(clazz: Class[_]) =
+    def isFusibleWith(clazz: Class[?]) =
       clazz.isAssignableFrom(this._lowerBoundClazz) || this._lowerBoundClazz
         .isAssignableFrom(clazz)
 
-    def canBeAnnihilatedAs(clazz: Class[_]) =
+    def canBeAnnihilatedAs(clazz: Class[?]) =
       isFusibleWith(clazz)
 
     def addPatch(when: Unbounded[Instant],
@@ -190,7 +190,7 @@ abstract class PatchRecorderImplementation(
       }
     }
 
-    def refineClazz(clazz: Class[_]): Unit = {
+    def refineClazz(clazz: Class[?]): Unit = {
       if (this._lowerBoundClazz.isAssignableFrom(clazz)) {
         this._lowerBoundClazz = clazz
       } else if (clazz.isAssignableFrom(this._upperBoundClazz)) {

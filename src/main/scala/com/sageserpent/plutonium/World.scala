@@ -121,7 +121,7 @@ trait World extends AutoCloseable {
     *   whether the referenced items exist earlier in the timeline or not.
     */
   def revise(
-      events: java.util.Map[_ <: EventId, Optional[Event]],
+      events: java.util.Map[? <: EventId, Optional[Event]],
       asOf: Instant
   ): Revision = {
     revise_(events.asScala.view.mapValues(_.toScala).toMap, asOf)
@@ -196,10 +196,10 @@ trait World extends AutoCloseable {
     *   whether the referenced items exist earlier in the timeline or not.
     */
   def revise(
-      events: Map[_ <: EventId, Option[Event]],
+      events: Map[? <: EventId, Option[Event]],
       asOf: Instant
   ): Revision =
-    revise_(events: collection.Map[_ <: EventId, Option[Event]], asOf)
+    revise_(events: collection.Map[? <: EventId, Option[Event]], asOf)
 
   /** @param eventId
     *   Event id used to annul a previously booked one, if such an event exists.
@@ -296,14 +296,14 @@ trait World extends AutoCloseable {
   def forkExperimentalWorld(scope: Scope): World
 
   protected[plutonium] def revise_(
-      events: collection.Map[_ <: EventId, Option[Event]],
+      events: collection.Map[? <: EventId, Option[Event]],
       asOf: Instant
   ): Revision
 }
 
 trait WorldContracts extends World {
   abstract override def revise(
-      events: Map[_ <: EventId, Option[Event]],
+      events: Map[? <: EventId, Option[Event]],
       asOf: Instant
   ): Revision = {
     require(revisionAsOfs.isEmpty || !asOf.isBefore(revisionAsOfs.last))

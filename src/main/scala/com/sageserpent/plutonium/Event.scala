@@ -87,10 +87,10 @@ private[plutonium] object capturePatches {
 
   private object proxyFactory extends ProxyFactory {
     override type AcquiredState = RecordingProxyAcquiredState
-    override val acquiredStateClazz: Class[_ <: AcquiredState] =
+    override val acquiredStateClazz: Class[? <: AcquiredState] =
       classOf[AcquiredState]
     override val proxySuffix: String = "_recordingProxy"
-    override val additionalInterfaces: Array[Class[_]] =
+    override val additionalInterfaces: Array[Class[?]] =
       Array(classOf[Recorder])
     val isForRecordingOnly = true
     private val matchMutation: ElementMatcher[MethodDescription] =
@@ -119,8 +119,8 @@ private[plutonium] object capturePatches {
       alwaysAllowsReadAccessTo(_)
 
     override protected def configureInterceptions(
-        builder: Builder[_]
-    ): Builder[_] =
+        builder: Builder[?]
+    ): Builder[?] =
       builder
         .method(matchPermittedReadAccess)
         .intercept(MethodDelegation.to(permittedReadAccess))
@@ -155,7 +155,7 @@ private[plutonium] object capturePatches {
       ): Null = {
         val item = target.asInstanceOf[Recorder]
         // Remember, the outer context is making a proxy of type 'Item'.
-        acquiredState.capturePatch(Patch(item, method, arguments))
+        acquiredState.capturePatch(Patch(item, method, arguments.toIndexedSeq))
         null // Representation of a unit value by a ByteBuddy interceptor.
       }
     }
@@ -183,7 +183,7 @@ private[plutonium] object capturePatches {
       def apply(
           @Origin method: Method,
           @This target: AnyRef,
-          @SuperCall superCall: Callable[_],
+          @SuperCall superCall: Callable[?],
           @FieldValue(
             "acquiredState"
           ) acquiredState: RecordingProxyAcquiredState
@@ -198,7 +198,7 @@ private[plutonium] object capturePatches {
     private[plutonium] object permittedReadAccess {
       @RuntimeType
       def apply(
-          @SuperCall superCall: Callable[_],
+          @SuperCall superCall: Callable[?],
           @FieldValue(
             "acquiredState"
           ) acquiredState: RecordingProxyAcquiredState
@@ -303,7 +303,7 @@ case class Annihilation(
   override def toString: String =
     s"Annihilation of: $uniqueItemSpecification at: $definiteWhen"
 
-  private[plutonium] def rewriteItemClass(clazz: Class[_]): Annihilation =
+  private[plutonium] def rewriteItemClass(clazz: Class[?]): Annihilation =
     copy(uniqueItemSpecification =
       uniqueItemSpecification.copy(clazz = clazz)
     ) // TODO: lenses, I know.
