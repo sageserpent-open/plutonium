@@ -9,11 +9,11 @@ lazy val openSesames = Seq(
 
 lazy val javaVersion = "17"
 
-ThisBuild / scalaVersion := "2.13.18"
+ThisBuild / scalaVersion := "3.3.9"
 
 ThisBuild / javacOptions ++= Seq("-source", javaVersion, "-target", javaVersion)
 
-ThisBuild / scalacOptions ++= Seq(s"--release:$javaVersion")
+ThisBuild / scalacOptions ++= Seq(s"-java-output-version:$javaVersion")
 
 lazy val settings = Seq(
   organization := "com.sageserpent",
@@ -23,7 +23,13 @@ lazy val settings = Seq(
   libraryDependencies += "net.bytebuddy"  % "byte-buddy"     % "1.18.10",
   libraryDependencies += "org.scala-lang.modules" %% "scala-collection-contrib" % "0.4.0",
   libraryDependencies += "io.altoo" %% "scala-kryo-serialization" % "1.5.2",
-  libraryDependencies += "io.getnelson.quiver" %% "core"       % "8.1.0",
+  libraryDependencies += ("io.getnelson.quiver" %% "core" % "8.1.0")
+    .cross(CrossVersion.for3Use2_13)
+    .exclude("org.typelevel", "cats-core_2.13")
+    .exclude("org.typelevel", "cats-kernel_2.13")
+    .exclude("org.typelevel", "cats-free_2.13")
+    .exclude("org.scala-lang.modules", "scala-collection-compat_2.13"),
+  libraryDependencies += "org.typelevel" %% "cats-free" % "2.13.0",
   libraryDependencies += "de.sciss"            %% "fingertree" % "1.5.5",
   libraryDependencies += "com.google.guava"     % "guava"      % "33.6.0-jre",
   libraryDependencies += "org.scalikejdbc" %% "scalikejdbc" % "4.3.5",
@@ -41,7 +47,6 @@ lazy val settings = Seq(
   libraryDependencies += "com.lihaoyi" %% "pprint" % "0.9.6" % "test",
   publishMavenStyle := true,
   licenses += ("MIT", url("http://opensource.org/licenses/MIT")),
-  bintrayVcsUrl := Some("git@github.com:sageserpent-open/plutonium.git"),
   Test / fork               := true,
   Test / testForkedParallel := true,
   Test / logLevel           := Level.Error,
