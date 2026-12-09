@@ -109,14 +109,14 @@ When adding or updating property-based tests, follow these conventions:
 ## Future Directions (Project Reboot)
 
 Based on [Issue #71](https://github.com/sageserpent-open/plutonium/issues/71), the project is heading towards:
-1.  **Scala 3 Migration**: While the project has moved to Scala 2.13, Scala 3 is still in the future.
+1.  **Scala 3 Modernization**: Plutonium has been migrated to Scala 3.9 LTS (`3.9.0`); follow-up cleanup can adopt idiomatic Scala 3 syntax (`Class[?]`, `x*`, `given`/`using`) and replace `CrossVersion.for3Use2_13` once `quiver` (or an alternative DAG library) publishes for Scala 3.
 2.  **Code Cleanup**: Streamlining the multiple `World` implementations and improving the mix of functional/imperative code.
 3.  **Performance Improvements**: Refining the efficient implementations and potentially revisiting storage backends.
 
 ## Guidance for Agents
 
 ### Running Tests
-Plutonium uses SBT targeting Java 17 (newer JDKs such as Java 26 disable ByteBuddy's default `Unsafe` class injection). To run all tests:
+Plutonium uses SBT on Scala 3.9 LTS targeting Java 17 (newer JDKs such as Java 26 disable ByteBuddy's default `Unsafe` class injection). To run all tests:
 ```bash
 sbt test
 ```
