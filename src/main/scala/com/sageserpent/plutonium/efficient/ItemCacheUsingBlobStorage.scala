@@ -21,7 +21,7 @@ object ItemCacheUsingBlobStorage {
     override type AcquiredState =
       PersistentItemProxyFactory.AcquiredState
     override val proxySuffix: String = "itemCacheProxy"
-    override val acquiredStateClazz: Class[_ <: AcquiredState] =
+    override val acquiredStateClazz: Class[? <: AcquiredState] =
       classOf[AcquiredState]
   }
 }

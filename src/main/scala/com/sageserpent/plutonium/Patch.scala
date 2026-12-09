@@ -20,17 +20,17 @@ object Patch {
             arguments: Seq[AnyRef]) = {
     val methodPieces = MethodPieces(method.getDeclaringClass,
                                     method.getName,
-                                    method.getParameterTypes)
+                                    method.getParameterTypes.toIndexedSeq)
     new Patch(methodPieces,
               targetRecorder.uniqueItemSpecification,
               arguments map wrap)
   }
 
-  case class MethodPieces(declaringClassOfMethod: Class[_],
+  case class MethodPieces(declaringClassOfMethod: Class[?],
                           methodName: String,
-                          methodParameterTypes: Seq[Class[_]]) {
+                          methodParameterTypes: Seq[Class[?]]) {
     def method =
-      declaringClassOfMethod.getMethod(methodName, methodParameterTypes: _*)
+      declaringClassOfMethod.getMethod(methodName, methodParameterTypes*)
   }
 
 }
@@ -78,7 +78,7 @@ case class Patch(methodPieces: MethodPieces,
       identifiedItemAccess.reconstitute(targetItemSpecification)
     try {
       method.invoke(targetBeingPatched,
-                    wrappedArguments map unwrap(identifiedItemAccess): _*)
+                    wrappedArguments map unwrap(identifiedItemAccess)*)
     } catch {
       case exception: InvocationTargetException =>
         throw exception.getTargetException

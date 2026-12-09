@@ -109,7 +109,7 @@ class IdentifiedItemsScope extends IdentifiedItemAccess {
       override def close(): Unit = allItemsAreLocked = true
     }) { _ =>
       val patchRecorder
-          : PatchRecorderImplementation with PatchRecorderContracts =
+          : PatchRecorderImplementation & PatchRecorderContracts =
         new PatchRecorderImplementation(_when) with PatchRecorderContracts {
           private val itemsAreLockedResource =
             Using.resource[AutoCloseable, Unit](new AutoCloseable {
@@ -186,7 +186,7 @@ object IdentifiedItemsScope {
     override type AcquiredState =
       StatefulItemProxyFactory.AcquiredState
     override val proxySuffix: String = "mutateAndThenLockProxy"
-    override val acquiredStateClazz: Class[_ <: AcquiredState] =
+    override val acquiredStateClazz: Class[? <: AcquiredState] =
       classOf[AcquiredState]
   }
 }

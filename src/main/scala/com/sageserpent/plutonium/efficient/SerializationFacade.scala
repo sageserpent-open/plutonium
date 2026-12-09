@@ -18,7 +18,7 @@ object SerializationFacade {
       output.writeLong(uuid.getMostSignificantBits)
       output.writeLong(uuid.getLeastSignificantBits)
     }
-    override def read(kryo: KryoInstance, input: Input, clazz: Class[_ <: UUID]): UUID =
+    override def read(kryo: KryoInstance, input: Input, clazz: Class[? <: UUID]): UUID =
       new UUID(input.readLong(), input.readLong())
   }
 

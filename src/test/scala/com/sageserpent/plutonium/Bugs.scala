@@ -46,7 +46,7 @@ trait Bugs extends WorldResource {
       world.revise(
         Map(
           firstFinalEventForFirstItem -> Some(
-            Change.forOneItem[IntegerHistory](timeOfObsoleteEvent plusMillis 1)(
+            Change.forOneItem[IntegerHistory](timeOfObsoleteEvent.plusMillis(1))(
               firstItemId,
               { item =>
                 item.integerProperty = expectedFinalValue
@@ -55,7 +55,7 @@ trait Bugs extends WorldResource {
           ),
           eventBeingRevised -> Some(
             Change.forOneItem[MoreSpecificFooHistory](
-              timeOfObsoleteEvent plusMillis 2
+              timeOfObsoleteEvent.plusMillis(2)
             )(
               secondItemId,
               { item =>
@@ -116,7 +116,7 @@ trait Bugs extends WorldResource {
       world.revise(
         eventBeingRevised,
         Change.forOneItem[MoreSpecificFooHistory](
-          sharedTimeOfFinalAndObsoleteEvent plusMillis 1
+          sharedTimeOfFinalAndObsoleteEvent.plusMillis(1)
         )(
           secondItemId,
           { item =>
@@ -225,7 +225,7 @@ trait Bugs extends WorldResource {
     val referredId          = "The Referred to"
     val startOfRelationship = Instant.ofEpochSecond(0L)
     val whenAnnihilationAndResurrectionTakesPlace =
-      startOfRelationship plusSeconds 1L
+      startOfRelationship.plusSeconds(1L)
     val sharedAsOf = Instant.ofEpochSecond(0)
 
     Using.resource(makeWorld()) { world =>
@@ -290,7 +290,7 @@ trait Bugs extends WorldResource {
     val referredId          = "The Referred to"
     val startOfRelationship = Instant.ofEpochSecond(0L)
     val whenAnnihilationAndResurrectionTakesPlace =
-      startOfRelationship plusSeconds 1L
+      startOfRelationship.plusSeconds(1L)
     val sharedAsOf = Instant.ofEpochSecond(0)
 
     Using.resource(makeWorld()) { world =>
@@ -355,7 +355,7 @@ trait Bugs extends WorldResource {
     val barId         = 9
     val asOf          = Instant.ofEpochSecond(0)
     val barChangeWhen = Instant.ofEpochSecond(0L)
-    val fooChangeWhen = barChangeWhen plusSeconds 1L
+    val fooChangeWhen = barChangeWhen.plusSeconds(1L)
 
     Using.resource(makeWorld()) { world =>
       world.revise(
@@ -586,7 +586,7 @@ trait Bugs extends WorldResource {
           world.revise(
             SortedMap(eventChunk.map { case (event, eventId) =>
               eventId -> Some(event)
-            }: _*),
+            }*),
             sharedAsOf
           )
         }
@@ -1005,7 +1005,7 @@ trait Bugs extends WorldResource {
         revisionAction(world)
       }
 
-      world.revise(TreeMap(0 until 3 map (_ -> None): _*), sharedAsOf)
+      world.revise(TreeMap(0 until 3 map (_ -> None)*), sharedAsOf)
 
       for (revisionAction <- revisionActions) {
         revisionAction(world)

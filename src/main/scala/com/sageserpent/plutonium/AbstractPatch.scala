@@ -16,7 +16,7 @@ object AbstractPatch {
     bothReferToTheSameItem && bothReferToTheSameMethod
   }
 
-  type ClazzRefinement = UniqueItemSpecification => Class[_]
+  type ClazzRefinement = UniqueItemSpecification => Class[?]
 }
 
 abstract class AbstractPatch {

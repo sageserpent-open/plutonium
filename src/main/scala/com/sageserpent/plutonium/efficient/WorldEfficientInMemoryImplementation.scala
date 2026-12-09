@@ -20,7 +20,7 @@ class WorldEfficientInMemoryImplementation(
     timelineStorage.map(_._1).toArray
 
   def revise_(
-      events: collection.Map[_ <: EventId, Option[Event]],
+      events: collection.Map[? <: EventId, Option[Event]],
       asOf: Instant
   ): Revision = {
     val resultCapturedBeforeMutation = nextRevision

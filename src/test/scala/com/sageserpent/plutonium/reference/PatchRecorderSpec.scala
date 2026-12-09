@@ -61,8 +61,8 @@ object PatchRecorderSpec {
   )
 
   abstract class MockableAbstractPatch extends AbstractPatch {
-    private var _method: Method                                   = _
-    private var _targetItemSpecification: UniqueItemSpecification = _
+    private var _method: Method                                   = scala.compiletime.uninitialized
+    private var _targetItemSpecification: UniqueItemSpecification = scala.compiletime.uninitialized
 
     final def configure(
         targetItemSpecification: UniqueItemSpecification,
@@ -127,7 +127,7 @@ class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
     lifecyclesOverSeveralIds <- api.sequences(ids.map(lifecyclesFor))
     interleavedEvents <- api.pickAlternatelyFrom(
       shrinkToRoundRobin = true,
-      lifecyclesOverSeveralIds: _*
+      lifecyclesOverSeveralIds*
     )
     recordingTimes <-
       if (interleavedEvents.isEmpty) api.only(List.empty[Instant])
@@ -191,11 +191,11 @@ class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
                 val eventId: plutonium.EventId = masterSequenceIndex
 
                 if (eventDoesNotBreachCutoff) {
-                  (patch.rewriteItemClazzes _)
+                  (patch.rewriteItemClazzes)
                     .expects(*)
-                    .onCall((_: UniqueItemSpecification => Class[_]) => patch)
+                    .onCall((_: UniqueItemSpecification => Class[?]) => patch)
                     .once()
-                  (updateConsumerFromTestCase.capturePatch _)
+                  (updateConsumerFromTestCase.capturePatch)
                     .expects(Finite(when), eventId, patch)
                     .onCall {
                       (
@@ -208,8 +208,8 @@ class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
                     }
                     .once()
                 } else {
-                  (patch.rewriteItemClazzes _).expects(*).never()
-                  (updateConsumerFromTestCase.capturePatch _)
+                  (patch.rewriteItemClazzes).expects(*).never()
+                  (updateConsumerFromTestCase.capturePatch)
                     .expects(*, *, patch)
                     .never()
                 }
@@ -221,7 +221,7 @@ class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
                   Annihilation(when, UniqueItemSpecification(id, fooClazz))
 
                 if (eventDoesNotBreachCutoff) {
-                  (updateConsumerFromTestCase.captureAnnihilation _)
+                  (updateConsumerFromTestCase.captureAnnihilation)
                     .expects(masterSequenceIndex, annihilation)
                     .onCall { (_: plutonium.EventId, _: Annihilation) =>
                       sequenceIndicesFromAppliedPatches += masterSequenceIndex
@@ -229,7 +229,7 @@ class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
                     }
                     .once()
                 } else {
-                  (updateConsumerFromTestCase.captureAnnihilation _)
+                  (updateConsumerFromTestCase.captureAnnihilation)
                     .expects(masterSequenceIndex, annihilation)
                     .never()
                 }

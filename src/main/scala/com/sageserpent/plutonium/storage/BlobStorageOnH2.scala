@@ -133,7 +133,7 @@ object BlobStorageOnH2 {
 
   def matchingSnapshots(
       targetItemId: Option[Any],
-      targetItemClazz: Option[Class[_]]
+      targetItemClazz: Option[Class[?]]
   )(
       branchPoints: SortedMap[
         LineageId,
@@ -147,8 +147,10 @@ object BlobStorageOnH2 {
       if (includePayload) sqls", Payload" else sqls""
 
     val lineageAndTimeSelectionSql: SQLSyntax = sqls"""(
-      ${(branchPoints :\ ((None: Option[ItemStateUpdateTime]) -> List
-        .empty[SQLSyntax])) {
+      ${branchPoints
+        .foldRight(
+          (None: Option[ItemStateUpdateTime]) -> List.empty[SQLSyntax]
+        ) {
         case (
               (lineageId, (revision, cutoff)),
               (cumulativeCutoff, cumulativeResult)
@@ -448,7 +450,7 @@ case class BlobStorageOnH2(
             val itemClazz =
               serializationFacade
                 .fromBytes(itemClazzBytes)
-                .asInstanceOf[Class[_]]
+                .asInstanceOf[Class[?]]
             itemId -> itemClazz
           }
           .collect {

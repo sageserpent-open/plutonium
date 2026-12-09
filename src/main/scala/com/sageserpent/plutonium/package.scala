@@ -24,6 +24,6 @@ package object plutonium {
       override def combine(
           x: Bitemporal[Item],
           y: Bitemporal[Item]
-      ): Bitemporal[Item] = x plus y
+      ): Bitemporal[Item] = x.plus(y)
     }
 }

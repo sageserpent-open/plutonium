@@ -93,8 +93,13 @@ object BlobStorageReferenceImplementationTest {
       times <- ascendingTimes(twiceTheNumberOfSnapshots)
       (snapshotTimes, queryTimes) = times
         .grouped(2)
-        .map { case Seq(snapshotTime, queryTime) =>
-          snapshotTime -> queryTime
+        .map {
+          case Seq(snapshotTime, queryTime) =>
+            snapshotTime -> queryTime
+          case other =>
+            throw new IllegalStateException(
+              s"Expected pair of times, got: $other"
+            )
         }
         .toList
         .unzip

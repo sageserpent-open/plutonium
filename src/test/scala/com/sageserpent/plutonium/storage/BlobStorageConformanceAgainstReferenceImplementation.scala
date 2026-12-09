@@ -64,7 +64,7 @@ object BlobStorageConformanceAgainstReferenceImplementation {
 
   case class Querying(
       when: ItemStateUpdateTime,
-      itemSpecification: Either[UniqueItemSpecification, Class[_]],
+      itemSpecification: Either[UniqueItemSpecification, Class[?]],
       inclusive: Boolean
   ) extends Operation
 
@@ -113,7 +113,7 @@ object BlobStorageConformanceAgainstReferenceImplementation {
       api.integers(-5, 5)
     )
 
-  private val clazzTrials: Trials[Class[_]] =
+  private val clazzTrials: Trials[Class[?]] =
     api.choose(classOf[Any], classOf[Thing], classOf[FooHistory])
 
   private val uniqueItemSpecificationTrials: Trials[UniqueItemSpecification] =
@@ -198,7 +198,7 @@ trait BlobStorageConformanceAgainstReferenceImplementation {
       : DynamicTests =
     operationsTrials.withLimit(200).dynamicTests { operations =>
       Using.Manager { manager =>
-        val storage = blobStorage(manager)
+        val storage = blobStorage(using manager)
         val pairsOfTraineeAndExemplarImplementations: mutable.Queue[
           (Timeline.BlobStorage, Timeline.BlobStorage)
         ] = mutable.Queue.empty
