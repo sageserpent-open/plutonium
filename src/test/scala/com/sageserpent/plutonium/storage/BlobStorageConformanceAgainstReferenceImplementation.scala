@@ -338,7 +338,7 @@ trait BlobStorageOnH2Resource
   ): Timeline.BlobStorage = {
     val pool = connectionPool
     manager(BlobStorageOnH2.empty(pool): Timeline.BlobStorage)(
-      new Using.Releasable[Timeline.BlobStorage] {
+      using new Using.Releasable[Timeline.BlobStorage] {
         override def release(resource: Timeline.BlobStorage): Unit = ()
       }
     )

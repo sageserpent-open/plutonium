@@ -9,7 +9,7 @@ lazy val openSesames = Seq(
 
 lazy val javaVersion = "17"
 
-ThisBuild / scalaVersion := "3.3.9"
+ThisBuild / scalaVersion := "3.9.0"
 
 ThisBuild / javacOptions ++= Seq("-source", javaVersion, "-target", javaVersion)
 

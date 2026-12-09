@@ -781,7 +781,7 @@ object AllEventsImplementation {
         clazzes = Map(indivisibleEvent.uniqueItemSpecification.clazz -> 1),
         eventsArrangedInReverseTimeOrder = SortedMap(
           itemStateUpdateKey -> indivisibleEvent
-        )(Ordering[ItemStateUpdateKey].reverse),
+        )(using Ordering[ItemStateUpdateKey].reverse),
         itemStateUpdateTimesByEventId = Map(eventId -> Set(itemStateUpdateKey))
       ) with LifecycleContracts
 

@@ -13,7 +13,7 @@ trait ConnectionPoolResource {
   def createConnectionPool()(implicit manager: Using.Manager): ConnectionPool = {
     val databaseDirectory =
       manager(Files.createTempDirectory("h2Storage"))(
-        new Using.Releasable[Path] {
+        using new Using.Releasable[Path] {
           override def release(resource: Path): Unit =
             cleanupDatabaseDirectory(resource)
         }
@@ -26,11 +26,11 @@ trait ConnectionPoolResource {
       )
       result.setUsername("automatedTestIdentity")
       result
-    }(new Using.Releasable[HikariDataSource] {
+    }(using new Using.Releasable[HikariDataSource] {
       override def release(resource: HikariDataSource): Unit = resource.close()
     })
     manager(new DataSourceConnectionPool(dataSource))(
-      new Using.Releasable[DataSourceConnectionPool] {
+      using new Using.Releasable[DataSourceConnectionPool] {
         override def release(resource: DataSourceConnectionPool): Unit =
           dropDatabaseTables(resource)
       }

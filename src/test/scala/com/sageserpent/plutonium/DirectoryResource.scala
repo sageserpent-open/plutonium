@@ -9,7 +9,7 @@ trait DirectoryResource {
   def createTempDirectory(prefix: String)(implicit
       manager: Using.Manager
   ): Path =
-    manager(Files.createTempDirectory(prefix))(new Using.Releasable[Path] {
+    manager(Files.createTempDirectory(prefix))(using new Using.Releasable[Path] {
       override def release(resource: Path): Unit =
         cleanupDatabaseDirectory(resource)
     })
