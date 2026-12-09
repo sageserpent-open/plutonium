@@ -9,7 +9,6 @@ import java.lang.reflect.Method
 import java.time.Instant
 import scala.collection.Searching._
 import scala.jdk.CollectionConverters._
-import scala.reflect.runtime.universe.{Super => _, This => _}
 
 object WorldImplementationCodeFactoring {
   type EventOrderingTiebreakerIndex = Int

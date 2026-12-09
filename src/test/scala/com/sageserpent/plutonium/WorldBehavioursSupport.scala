@@ -12,7 +12,7 @@ import java.time.Instant
 import scala.collection.Searching._
 import scala.collection.immutable.TreeMap
 import scala.language.postfixOps
-import scala.reflect.runtime.universe.{Scope => _, _}
+import scala.reflect.ClassTag
 import com.sageserpent.plutonium.utilities.ExpectyFlavouredAssert.assert
 import org.junit.jupiter.api.Assertions.assertThrows
 
@@ -252,8 +252,8 @@ trait WorldBehavioursSupport {
     )
 
   def eventConstructorReferringToTwoItems[
-      AHistory <: History: TypeTag,
-      AnotherHistory <: History: TypeTag
+      AHistory <: History: ClassTag,
+      AnotherHistory <: History: ClassTag
   ](when: Unbounded[Instant]): (
       AHistory#Id,
       AnotherHistory#Id,
@@ -764,12 +764,12 @@ trait WorldBehavioursSupport {
           )
     )
 
-  def eventConstructorReferringToOneItem[AHistory <: History: TypeTag](
+  def eventConstructorReferringToOneItem[AHistory <: History: ClassTag](
       when: Unbounded[Instant]
   ): (AHistory#Id, AHistory => Unit) => Event =
     Change.forOneItem(when)(_, _)
 
-  def dataSamplesForAnIdTrials[AHistory <: History: TypeTag](
+  def dataSamplesForAnIdTrials[AHistory <: History: ClassTag](
       historyIdTrials: Trials[AHistory#Id],
       dataSampleTrials: Trials[
         (_, (Unbounded[Instant], AHistory#Id) => Event)

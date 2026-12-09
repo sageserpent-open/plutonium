@@ -256,7 +256,7 @@ abstract class PatchRecorderImplementation(
     def canProceed(): Boolean
   }
 
-  private implicit val indexedActionOrdering =
+  private implicit val indexedActionOrdering: Ordering[IndexedAction] =
     Ordering.by[IndexedAction, SequenceIndex](-_.sequenceIndex)
 
   private val actionQueue = mutable.PriorityQueue[IndexedAction]()

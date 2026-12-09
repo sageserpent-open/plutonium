@@ -15,7 +15,6 @@ import net.bytebuddy.matcher.{ElementMatcher, ElementMatchers}
 
 import java.lang.reflect.Method
 import java.util.concurrent.Callable
-import scala.reflect.runtime.universe.{Super => _, This => _}
 import scala.util.Using
 
 object StatefulItemProxyFactory {

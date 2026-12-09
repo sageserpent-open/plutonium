@@ -68,7 +68,7 @@ class WorldEfficientInMemoryImplementation(
 
   trait ScopeUsingStorage extends com.sageserpent.plutonium.Scope {
     lazy val itemCache: ItemCache = {
-      val blobStorage = blobStoragePriorTo(nextRevision)
+      val blobStorage = blobStoragePriorTo(this.nextRevision)
         .getOrElse(BlobStorageReferenceImplementation.empty[ItemStateUpdateTime, SnapshotBlob])
       ItemCacheUsingBlobStorage.itemCacheAt(when, blobStorage)
     }

@@ -6,7 +6,6 @@ import com.sageserpent.plutonium.{AbstractPatch, Annihilation, AnnihilationHook,
 
 import java.time.Instant
 import scala.collection.mutable.MultiDict
-import scala.reflect.runtime.universe.{Super => _, This => _}
 import scala.util.Using
 
 class IdentifiedItemsScope extends IdentifiedItemAccess {
