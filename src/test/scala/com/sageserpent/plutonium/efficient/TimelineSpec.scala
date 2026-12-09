@@ -19,12 +19,12 @@ object TimelineSpec {
   type SpecificEventId = intersperseObsoleteEvents.EventId
 
   case class BlockBookingTestCase(
-      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+      recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
       queryWhen: Unbounded[Instant]
   )
 
   case class IncrementalBookingsTestCase(
-      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+      recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
       severalRevisionBookings: Seq[Seq[(Option[Event], SpecificEventId)]],
       queryWhen: Unbounded[Instant]
   )

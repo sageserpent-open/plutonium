@@ -519,7 +519,7 @@ trait Bugs extends WorldResource {
           world.revise(
             1,
             Annihilation[Nothing](Instant.ofEpochSecond(1L), itemId)(
-              scala.reflect.ClassTag.Nothing
+              using scala.reflect.ClassTag.Nothing
             ),
             sharedAsOf
           )

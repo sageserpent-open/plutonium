@@ -20,9 +20,243 @@ import scala.collection.mutable.ListBuffer
 
 object WorldBehavioursSupport {
   val changeError = new RuntimeException("Error in making a change.")
+
+  trait RecordingsForAnId {
+    val historyId: Any
+
+    val historiesFrom: ItemCache => Seq[History]
+
+    val events: Seq[(Unbounded[Instant], Event)]
+
+    val whenFinalEventHappened: Unbounded[Instant]
+
+    def thePartNoLaterThan(
+        when: Unbounded[Instant]
+    ): Option[RecordingsNoLaterThan]
+
+    def doesNotExistAt(when: Unbounded[Instant]): Option[NonExistentRecordings]
+  }
+
+  trait RecordingsForAnIdContracts { self: RecordingsForAnId =>
+    val eventWhens = events map (_._1)
+    require(eventWhens zip eventWhens.tail forall { case (lhs, rhs) =>
+      lhs <= rhs
+    })
+  }
+
+  case class RecordingsNoLaterThan(
+      historyId: Any,
+      historiesFrom: ItemCache => Seq[History],
+      datums: Seq[(Any, Unbounded[Instant])],
+      ineffectiveEventFor: Unbounded[Instant] => Event,
+      whenAnnihilated: Option[Unbounded[Instant]]
+  )
+
+  case class NonExistentRecordings(
+      historyId: Any,
+      historiesFrom: ItemCache => Seq[History],
+      ineffectiveEventFor: Unbounded[Instant] => Event
+  )
+
+  class RecordingsForAPhoenixId(
+      override val historyId: Any,
+      override val historiesFrom: ItemCache => Seq[History],
+      val annihilationFor: Instant => Annihilation,
+      val ineffectiveEventFor: Unbounded[Instant] => Event,
+      val dataSamplesGroupedForLifespans: Seq[Iterable[(Int, Any, Unbounded[Instant] => Event)]],
+      val sampleWhensGroupedForLifespans: Seq[Seq[Unbounded[Instant]]]
+  ) extends RecordingsForAnId {
+    require(
+      dataSamplesGroupedForLifespans.size == sampleWhensGroupedForLifespans.size
+    )
+    require({
+      val sampleWhens = sampleWhensGroupedForLifespans.flatten
+      sampleWhens zip sampleWhens.tail forall { case (lhs, rhs) => lhs <= rhs }
+    })
+    require(
+      dataSamplesGroupedForLifespans.init zip sampleWhensGroupedForLifespans.init forall {
+        case (dataSamples, eventWhens) =>
+          eventWhens.size == 1 + dataSamples.size
+      }
+    )
+    require(
+      dataSamplesGroupedForLifespans.last -> sampleWhensGroupedForLifespans.last match {
+        case (dataSamples, eventWhens) =>
+          eventWhens.size <= 1 + dataSamples.size && eventWhens.size >= dataSamples.size
+      }
+    )
+
+    override val events: Seq[(Unbounded[Instant], Event)] = (for {
+      (dataSamples, eventWhens) <-
+        dataSamplesGroupedForLifespans zip sampleWhensGroupedForLifespans
+    } yield {
+      val numberOfChanges = dataSamples.size
+      // NOTE: we may have an extra event when - 'zip' will disregard this.
+      val changes = dataSamples.toSeq zip eventWhens map {
+        case ((_, _, changeFor), eventWhen) =>
+          changeFor(eventWhen)
+      }
+      eventWhens zip (if (numberOfChanges < eventWhens.size)
+                        changes :+ annihilationFor(eventWhens.last match {
+                          case Finite(definiteWhen) => definiteWhen
+                        })
+                      else
+                        changes)
+    }).flatten
+    override val whenFinalEventHappened: Unbounded[Instant] =
+      sampleWhensGroupedForLifespans.last.last
+    private val lastLifespanIsLimited =
+      sampleWhensGroupedForLifespans.last.size > dataSamplesGroupedForLifespans.last.size
+
+    override def toString = {
+      val body = (for {
+        (dataSamples, eventWhens) <-
+          dataSamplesGroupedForLifespans zip sampleWhensGroupedForLifespans
+      } yield {
+        val numberOfChanges = dataSamples.size
+        // NOTE: we may have an extra event when - 'zip' will disregard this.
+        val data = dataSamples.toSeq zip eventWhens map {
+          case ((_, dataSample, _), eventWhen) =>
+            s"Change: $dataSample"
+        }
+        eventWhens zip (if (numberOfChanges < eventWhens.size)
+                          data :+ "Annihilation"
+                        else
+                          data)
+      }) flatten
+
+      s"Id: $historyId, body:-\n${body.mkString(",\n")}"
+    }
+
+    override def doesNotExistAt(
+        when: Unbounded[Instant]
+    ): Option[NonExistentRecordings] = {
+      lazy val doesNotExist = Some(
+        NonExistentRecordings(
+          historyId = historyId,
+          historiesFrom = historiesFrom,
+          ineffectiveEventFor = ineffectiveEventFor
+        )
+      )
+      val searchResult = sampleWhensGroupedForLifespans map (_.last) search when
+      searchResult match {
+        case Found(foundGroupIndex) =>
+          val relevantGroupIndex =
+            foundGroupIndex + (sampleWhensGroupedForLifespans drop foundGroupIndex lastIndexWhere (_.last == when))
+          val isTheLastEventInAnEternalLifespan =
+            sampleWhensGroupedForLifespans.size == 1 + relevantGroupIndex && !lastLifespanIsLimited
+          val isRebornAtTheMomentOfDeath =
+            sampleWhensGroupedForLifespans.size > 1 + relevantGroupIndex && sampleWhensGroupedForLifespans(
+              1 + relevantGroupIndex
+            ).head == when
+          if (isTheLastEventInAnEternalLifespan || isRebornAtTheMomentOfDeath)
+            None
+          else
+            doesNotExist
+        case InsertionPoint(relevantGroupIndex) =>
+          val beyondTheFinalDemise =
+            sampleWhensGroupedForLifespans.size == relevantGroupIndex && lastLifespanIsLimited
+          if (beyondTheFinalDemise)
+            doesNotExist
+          else {
+            // If 'when' comes beyond the last event (which in this case won't
+            // be an annihilation),
+            // use the last group.
+            val clampedRelevantGroupIndex =
+              relevantGroupIndex min (sampleWhensGroupedForLifespans.size - 1)
+            if (
+              sampleWhensGroupedForLifespans(
+                clampedRelevantGroupIndex
+              ).head > when
+            )
+              doesNotExist
+            else None
+          }
+      }
+    }
+
+    override def thePartNoLaterThan(
+        when: Unbounded[Instant]
+    ): Option[RecordingsNoLaterThan] = {
+      def thePartNoLaterThan(
+          relevantGroupIndex: Int
+      ): Some[RecordingsNoLaterThan] = {
+        val dataSampleAndWhenPairs =
+          dataSamplesGroupedForLifespans(relevantGroupIndex).map {
+            case (_, dataSample, _) => dataSample
+          } zip sampleWhensGroupedForLifespans(relevantGroupIndex)
+
+        val whenAnnihilated =
+          if (
+            1 + relevantGroupIndex < sampleWhensGroupedForLifespans.size || lastLifespanIsLimited
+          )
+            Some(sampleWhensGroupedForLifespans(relevantGroupIndex).last)
+          else None
+
+        Some(
+          RecordingsNoLaterThan(
+            historyId = historyId,
+            historiesFrom = historiesFrom,
+            datums = (dataSampleAndWhenPairs takeWhile { case (_, eventWhen) =>
+              eventWhen <= when
+            }).toSeq,
+            ineffectiveEventFor = ineffectiveEventFor,
+            whenAnnihilated = whenAnnihilated
+          )
+        )
+      }
+
+      val searchResult = sampleWhensGroupedForLifespans map (_.last) search when
+      searchResult match {
+        case Found(foundGroupIndex) =>
+          val relevantGroupIndex =
+            foundGroupIndex + (sampleWhensGroupedForLifespans drop foundGroupIndex lastIndexWhere (_.last == when))
+          val isTheLastEventInAnEternalLifespan =
+            sampleWhensGroupedForLifespans.size == 1 + relevantGroupIndex && !lastLifespanIsLimited
+          val isRebornAtTheMomentOfDeath =
+            sampleWhensGroupedForLifespans.size > 1 + relevantGroupIndex && sampleWhensGroupedForLifespans(
+              1 + relevantGroupIndex
+            ).head == when
+          if (isTheLastEventInAnEternalLifespan)
+            thePartNoLaterThan(relevantGroupIndex)
+          else if (isRebornAtTheMomentOfDeath)
+            thePartNoLaterThan(1 + relevantGroupIndex)
+          else None
+        case InsertionPoint(relevantGroupIndex) =>
+          val beyondTheFinalDemise =
+            sampleWhensGroupedForLifespans.size == relevantGroupIndex && lastLifespanIsLimited
+          if (beyondTheFinalDemise)
+            None
+          else {
+            // If 'when' comes beyond the last event (which in this case won't
+            // be an annihilation),
+            // use the last group.
+            val clampedRelevantGroupIndex =
+              relevantGroupIndex min (sampleWhensGroupedForLifespans.size - 1)
+            if (
+              sampleWhensGroupedForLifespans(
+                clampedRelevantGroupIndex
+              ).head > when
+            )
+              None
+            else thePartNoLaterThan(clampedRelevantGroupIndex)
+          }
+      }
+    }
+  }
 }
 
 trait WorldBehavioursSupport {
+  type RecordingsForAnId          = WorldBehavioursSupport.RecordingsForAnId
+  type RecordingsForAnIdContracts = WorldBehavioursSupport.RecordingsForAnIdContracts
+  type RecordingsNoLaterThan      = WorldBehavioursSupport.RecordingsNoLaterThan
+  type NonExistentRecordings      = WorldBehavioursSupport.NonExistentRecordings
+  type RecordingsForAPhoenixId    = WorldBehavioursSupport.RecordingsForAPhoenixId
+  val RecordingsNoLaterThan: WorldBehavioursSupport.RecordingsNoLaterThan.type =
+    WorldBehavioursSupport.RecordingsNoLaterThan
+  val NonExistentRecordings: WorldBehavioursSupport.NonExistentRecordings.type =
+    WorldBehavioursSupport.NonExistentRecordings
+
   import WorldBehavioursSupport._
 
   def restrictedStrings = api.choose('a' to 'z').several[String]
@@ -300,7 +534,7 @@ trait WorldBehavioursSupport {
     )
 
   def shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId]
+      recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId]
   ): Trials[Seq[(Unbounded[Instant], Event)]] = {
     // PLAN: shuffle each lot of events on a per-id basis, keeping the
     // annihilations out of the way. Then merge the results using random
@@ -348,7 +582,7 @@ trait WorldBehavioursSupport {
     api.sequences(shuffledGroupsTrials).map(_.flatten.flatten)
   }
 
-  def historyFrom(world: World, recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId])(
+  def historyFrom(world: World, recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId])(
       scope: Scope
   ): List[(Any, Any)] =
     recordingsGroupedById.toList.flatMap(recordingsForAnId =>
@@ -961,229 +1195,6 @@ trait WorldBehavioursSupport {
       chunksOf(chunkSizes, articles).toVector
     }
 
-  trait RecordingsForAnId {
-    val historyId: Any
-
-    val historiesFrom: ItemCache => Seq[History]
-
-    val events: Seq[(Unbounded[Instant], Event)]
-
-    val whenFinalEventHappened: Unbounded[Instant]
-
-    def thePartNoLaterThan(
-        when: Unbounded[Instant]
-    ): Option[RecordingsNoLaterThan]
-
-    def doesNotExistAt(when: Unbounded[Instant]): Option[NonExistentRecordings]
-  }
-
-  trait RecordingsForAnIdContracts { self: RecordingsForAnId =>
-    val eventWhens = events map (_._1)
-    require(eventWhens zip eventWhens.tail forall { case (lhs, rhs) =>
-      lhs <= rhs
-    })
-  }
-
-  case class RecordingsNoLaterThan(
-      historyId: Any,
-      historiesFrom: ItemCache => Seq[History],
-      datums: Seq[(Any, Unbounded[Instant])],
-      ineffectiveEventFor: Unbounded[Instant] => Event,
-      whenAnnihilated: Option[Unbounded[Instant]]
-  )
-
-  case class NonExistentRecordings(
-      historyId: Any,
-      historiesFrom: ItemCache => Seq[History],
-      ineffectiveEventFor: Unbounded[Instant] => Event
-  )
-
-  class RecordingsForAPhoenixId(
-      override val historyId: Any,
-      override val historiesFrom: ItemCache => Seq[History],
-      val annihilationFor: Instant => Annihilation,
-      val ineffectiveEventFor: Unbounded[Instant] => Event,
-      val dataSamplesGroupedForLifespans: Seq[Iterable[(Int, Any, Unbounded[Instant] => Event)]],
-      val sampleWhensGroupedForLifespans: Seq[Seq[Unbounded[Instant]]]
-  ) extends RecordingsForAnId {
-    require(
-      dataSamplesGroupedForLifespans.size == sampleWhensGroupedForLifespans.size
-    )
-    require({
-      val sampleWhens = sampleWhensGroupedForLifespans.flatten
-      sampleWhens zip sampleWhens.tail forall { case (lhs, rhs) => lhs <= rhs }
-    })
-    require(
-      dataSamplesGroupedForLifespans.init zip sampleWhensGroupedForLifespans.init forall {
-        case (dataSamples, eventWhens) =>
-          eventWhens.size == 1 + dataSamples.size
-      }
-    )
-    require(
-      dataSamplesGroupedForLifespans.last -> sampleWhensGroupedForLifespans.last match {
-        case (dataSamples, eventWhens) =>
-          eventWhens.size <= 1 + dataSamples.size && eventWhens.size >= dataSamples.size
-      }
-    )
-
-    override val events: Seq[(Unbounded[Instant], Event)] = (for {
-      (dataSamples, eventWhens) <-
-        dataSamplesGroupedForLifespans zip sampleWhensGroupedForLifespans
-    } yield {
-      val numberOfChanges = dataSamples.size
-      // NOTE: we may have an extra event when - 'zip' will disregard this.
-      val changes = dataSamples.toSeq zip eventWhens map {
-        case ((_, _, changeFor), eventWhen) =>
-          changeFor(eventWhen)
-      }
-      eventWhens zip (if (numberOfChanges < eventWhens.size)
-                        changes :+ annihilationFor(eventWhens.last match {
-                          case Finite(definiteWhen) => definiteWhen
-                        })
-                      else
-                        changes)
-    }).flatten
-    override val whenFinalEventHappened: Unbounded[Instant] =
-      sampleWhensGroupedForLifespans.last.last
-    private val lastLifespanIsLimited =
-      sampleWhensGroupedForLifespans.last.size > dataSamplesGroupedForLifespans.last.size
-
-    override def toString = {
-      val body = (for {
-        (dataSamples, eventWhens) <-
-          dataSamplesGroupedForLifespans zip sampleWhensGroupedForLifespans
-      } yield {
-        val numberOfChanges = dataSamples.size
-        // NOTE: we may have an extra event when - 'zip' will disregard this.
-        val data = dataSamples.toSeq zip eventWhens map {
-          case ((_, dataSample, _), eventWhen) =>
-            s"Change: $dataSample"
-        }
-        eventWhens zip (if (numberOfChanges < eventWhens.size)
-                          data :+ "Annihilation"
-                        else
-                          data)
-      }) flatten
-
-      s"Id: $historyId, body:-\n${body.mkString(",\n")}"
-    }
-
-    override def doesNotExistAt(
-        when: Unbounded[Instant]
-    ): Option[NonExistentRecordings] = {
-      lazy val doesNotExist = Some(
-        NonExistentRecordings(
-          historyId = historyId,
-          historiesFrom = historiesFrom,
-          ineffectiveEventFor = ineffectiveEventFor
-        )
-      )
-      val searchResult = sampleWhensGroupedForLifespans map (_.last) search when
-      searchResult match {
-        case Found(foundGroupIndex) =>
-          val relevantGroupIndex =
-            foundGroupIndex + (sampleWhensGroupedForLifespans drop foundGroupIndex lastIndexWhere (_.last == when))
-          val isTheLastEventInAnEternalLifespan =
-            sampleWhensGroupedForLifespans.size == 1 + relevantGroupIndex && !lastLifespanIsLimited
-          val isRebornAtTheMomentOfDeath =
-            sampleWhensGroupedForLifespans.size > 1 + relevantGroupIndex && sampleWhensGroupedForLifespans(
-              1 + relevantGroupIndex
-            ).head == when
-          if (isTheLastEventInAnEternalLifespan || isRebornAtTheMomentOfDeath)
-            None
-          else
-            doesNotExist
-        case InsertionPoint(relevantGroupIndex) =>
-          val beyondTheFinalDemise =
-            sampleWhensGroupedForLifespans.size == relevantGroupIndex && lastLifespanIsLimited
-          if (beyondTheFinalDemise)
-            doesNotExist
-          else {
-            // If 'when' comes beyond the last event (which in this case won't
-            // be an annihilation),
-            // use the last group.
-            val clampedRelevantGroupIndex =
-              relevantGroupIndex min (sampleWhensGroupedForLifespans.size - 1)
-            if (
-              sampleWhensGroupedForLifespans(
-                clampedRelevantGroupIndex
-              ).head > when
-            )
-              doesNotExist
-            else None
-          }
-      }
-    }
-
-    override def thePartNoLaterThan(
-        when: Unbounded[Instant]
-    ): Option[RecordingsNoLaterThan] = {
-      def thePartNoLaterThan(
-          relevantGroupIndex: Int
-      ): Some[RecordingsNoLaterThan] = {
-        val dataSampleAndWhenPairs =
-          dataSamplesGroupedForLifespans(relevantGroupIndex).map {
-            case (_, dataSample, _) => dataSample
-          } zip sampleWhensGroupedForLifespans(relevantGroupIndex)
-
-        val whenAnnihilated =
-          if (
-            1 + relevantGroupIndex < sampleWhensGroupedForLifespans.size || lastLifespanIsLimited
-          )
-            Some(sampleWhensGroupedForLifespans(relevantGroupIndex).last)
-          else None
-
-        Some(
-          RecordingsNoLaterThan(
-            historyId = historyId,
-            historiesFrom = historiesFrom,
-            datums = (dataSampleAndWhenPairs takeWhile { case (_, eventWhen) =>
-              eventWhen <= when
-            }).toSeq,
-            ineffectiveEventFor = ineffectiveEventFor,
-            whenAnnihilated = whenAnnihilated
-          )
-        )
-      }
-
-      val searchResult = sampleWhensGroupedForLifespans map (_.last) search when
-      searchResult match {
-        case Found(foundGroupIndex) =>
-          val relevantGroupIndex =
-            foundGroupIndex + (sampleWhensGroupedForLifespans drop foundGroupIndex lastIndexWhere (_.last == when))
-          val isTheLastEventInAnEternalLifespan =
-            sampleWhensGroupedForLifespans.size == 1 + relevantGroupIndex && !lastLifespanIsLimited
-          val isRebornAtTheMomentOfDeath =
-            sampleWhensGroupedForLifespans.size > 1 + relevantGroupIndex && sampleWhensGroupedForLifespans(
-              1 + relevantGroupIndex
-            ).head == when
-          if (isTheLastEventInAnEternalLifespan)
-            thePartNoLaterThan(relevantGroupIndex)
-          else if (isRebornAtTheMomentOfDeath)
-            thePartNoLaterThan(1 + relevantGroupIndex)
-          else None
-        case InsertionPoint(relevantGroupIndex) =>
-          val beyondTheFinalDemise =
-            sampleWhensGroupedForLifespans.size == relevantGroupIndex && lastLifespanIsLimited
-          if (beyondTheFinalDemise)
-            None
-          else {
-            // If 'when' comes beyond the last event (which in this case won't
-            // be an annihilation),
-            // use the last group.
-            val clampedRelevantGroupIndex =
-              relevantGroupIndex min (sampleWhensGroupedForLifespans.size - 1)
-            if (
-              sampleWhensGroupedForLifespans(
-                clampedRelevantGroupIndex
-              ).head > when
-            )
-              None
-            else thePartNoLaterThan(clampedRelevantGroupIndex)
-          }
-      }
-    }
-  }
 }
 
 trait WorldResource {

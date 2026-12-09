@@ -21,7 +21,7 @@ import scala.util.Using
 
 object BitemporalBehaviours {
   case class PopulatedScopeTestCase(
-      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+      recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
       bigShuffledHistoryOverLotsOfThings: Seq[
         Seq[
           (
