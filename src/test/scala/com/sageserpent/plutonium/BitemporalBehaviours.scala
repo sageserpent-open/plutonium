@@ -1,1003 +1,712 @@
 package com.sageserpent.plutonium
 
-import cats.kernel.laws.discipline.MonoidTests
-import cats.laws.discipline.MonadTests
+import cats.Eq
+import cats.kernel.laws.{IsEq, MonoidLaws}
+import cats.laws.MonadLaws
 import cats.syntax.apply._
+import com.sageserpent.americium.Trials
+import com.sageserpent.americium.Trials.api
+import com.sageserpent.americium.junit5.{DynamicTests, Syntax}
+import com.sageserpent.plutonium.utilities.ExpectyFlavouredAssert.{
+  assert,
+  withClue
+}
+import com.sageserpent.plutonium.utilities.{PositiveInfinity, Unbounded}
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.{Test, TestFactory}
+
+import java.time.Instant
+import scala.reflect.runtime.universe.TypeTag
 import scala.util.Using
-import cats.{Applicative, Eq}
-import org.scalacheck.Prop.propBoolean
-import org.scalacheck.{Arbitrary, Gen, Prop, Properties}
-import org.scalatest.flatspec.AnyFlatSpec
-import org.scalatestplus.scalacheck.Checkers
 
-import scala.language.postfixOps
-import scala.reflect.runtime.universe._
-import scala.util.Random
+object BitemporalBehaviours {
+  case class PopulatedScopeTestCase(
+      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+      bigShuffledHistoryOverLotsOfThings: Seq[
+        Seq[
+          (
+              Option[(Unbounded[Instant], Event)],
+              intersperseObsoleteEventsAmericium.EventId
+          )
+        ]
+      ],
+      asOfs: List[Instant],
+      queryWhen: Unbounded[Instant]
+  )
 
-trait BitemporalBehaviours
-    extends AnyFlatSpec
-    with Checkers
-    with WorldSpecSupport { this: WorldResource =>
-  def bitemporalBehaviour = {
-    // TODO - should the equality check be based purely on comparing bitemporal
-    // instances and not require rendering?
-    it should "be a monad plus instance" in {
-      val testCaseGenerator = for {
-        integerHistoryRecordingsGroupedById <-
-          integerHistoryRecordingsGroupedByIdGenerator
-        obsoleteRecordingsGroupedById <-
-          nonConflictingRecordingsGroupedByIdGenerator
-        seed <- seedGenerator
-        random = new Random(seed)
-        shuffledRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            integerHistoryRecordingsGroupedById
-          )
-        shuffledObsoleteRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            obsoleteRecordingsGroupedById
-          )
-        bigShuffledHistoryOverLotsOfThings = intersperseObsoleteEvents(
-          random,
-          shuffledRecordings,
-          shuffledObsoleteRecordings
-        )
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-        queryWhen <- unboundedInstantGenerator
-      } yield (
-        integerHistoryRecordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        queryWhen
+  case class AffineIntFunction(scale: Int, offset: Int) extends (Int => Int) {
+    override def apply(x: Int): Int = scale * x + offset
+  }
+
+  sealed trait BitemporalRecipe {
+    def build: Bitemporal[Int]
+  }
+
+  case class PureInt(value: Int) extends BitemporalRecipe {
+    override def build: Bitemporal[Int] = Bitemporal(value)
+  }
+
+  case class PropertyById(id: IntegerHistory#Id) extends BitemporalRecipe {
+    override def build: Bitemporal[Int] =
+      Bitemporal.withId[IntegerHistory](id).map(_.integerProperty)
+  }
+
+  case class DatumsHashById(id: IntegerHistory#Id) extends BitemporalRecipe {
+    override def build: Bitemporal[Int] =
+      Bitemporal.withId[IntegerHistory](id).map(_.datums.hashCode())
+  }
+
+  case object WildcardProperty extends BitemporalRecipe {
+    override def build: Bitemporal[Int] =
+      Bitemporal.wildcard[IntegerHistory]().map(_.integerProperty)
+  }
+
+  case object WildcardDatumsHash extends BitemporalRecipe {
+    override def build: Bitemporal[Int] =
+      Bitemporal.wildcard[IntegerHistory]().map(_.datums.hashCode())
+  }
+
+  case object EmptyBitemporal extends BitemporalRecipe {
+    override def build: Bitemporal[Int] = Bitemporal.none[Int]
+  }
+
+  case class BitemporalKleisliRecipe(
+      branches: Vector[BitemporalRecipe],
+      transform: AffineIntFunction
+  ) extends (Int => Bitemporal[Int]) {
+    require(branches.nonEmpty)
+
+    override def apply(x: Int): Bitemporal[Int] =
+      branches(math.floorMod(x, branches.size)).build.map(transform)
+  }
+
+  case class BitemporalFunctionRecipe(
+      source: BitemporalRecipe,
+      transform: AffineIntFunction
+  ) {
+    def build: Bitemporal[Int => Int] =
+      source.build.map(k => (x: Int) => transform(x) + k)
+  }
+
+  case class LawsTestCase(
+      scopeTestCase: PopulatedScopeTestCase,
+      seedInt: Int,
+      fa: BitemporalRecipe,
+      fb: BitemporalRecipe,
+      fc: BitemporalRecipe,
+      combineAllInputs: Vector[BitemporalRecipe],
+      fn1: AffineIntFunction,
+      fn2: AffineIntFunction,
+      kleisliF: BitemporalKleisliRecipe,
+      kleisliG: BitemporalKleisliRecipe,
+      kleisliH: BitemporalKleisliRecipe,
+      fab: BitemporalFunctionRecipe,
+      fbc: BitemporalFunctionRecipe
+  )
+}
+
+trait BitemporalBehaviours extends WorldBehavioursSupport {
+  this: WorldResource =>
+
+  import BitemporalBehaviours._
+
+  private def populatedScopeTestCaseTrials[R <: RecordingsForAnId](
+      recordingsTrials: Trials[List[R]]
+  ): Trials[PopulatedScopeTestCase] = for {
+    recordingsGroupedById         <- recordingsTrials
+    obsoleteRecordingsGroupedById <- nonConflictingRecordingsGroupedByIdTrials
+    shuffledRecordings <-
+      shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
+        recordingsGroupedById
       )
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              integerHistoryRecordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              asOfs,
-              queryWhen
-            ) =>
-          Using.resource(makeWorld()) { world =>
-                recordEventsInWorld(
-                  bigShuffledHistoryOverLotsOfThings,
-                  asOfs,
-                  world
-                )
+    shuffledObsoleteRecordings <-
+      shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
+        obsoleteRecordingsGroupedById
+      )
+    bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      shuffledRecordings,
+      shuffledObsoleteRecordings
+    )
+    asOfs <- instantTrials
+      .listsOfSize(bigShuffledHistoryOverLotsOfThings.length)
+      .map(_.sorted)
+    eventWhens = recordingsGroupedById.flatMap(_.events.map(_._1))
+    queryWhen <-
+      if (eventWhens.isEmpty) unboundedInstantTrials
+      else
+        api.alternateWithWeights(
+          2 -> api.choose(eventWhens),
+          3 -> unboundedInstantTrials
+        )
+  } yield PopulatedScopeTestCase(
+    recordingsGroupedById,
+    bigShuffledHistoryOverLotsOfThings,
+    asOfs,
+    queryWhen
+  )
 
-                val scope = world.scopeFor(queryWhen, world.nextRevision)
+  private val mixedScopeTestCaseTrials: Trials[PopulatedScopeTestCase] =
+    populatedScopeTestCaseTrials(
+      recordingsGroupedByIdTrials(forbidAnnihilations = false)
+    )
 
-                val ids = integerHistoryRecordingsGroupedById map (_.historyId
-                  .asInstanceOf[IntegerHistory#Id])
+  private def withPopulatedScope(
+      testCase: PopulatedScopeTestCase
+  )(body: Scope => Unit): Unit =
+    Using.resource(makeWorld()) { world =>
+      recordEventsInWorld(
+        testCase.bigShuffledHistoryOverLotsOfThings,
+        testCase.asOfs,
+        world
+      )
+      body(world.scopeFor(testCase.queryWhen, world.nextRevision))
+    }
 
-                implicit def arbitraryGenericBitemporal[Item](implicit
-                    itemArbitrary: Arbitrary[Item]
-                ): Arbitrary[Bitemporal[Item]] = Arbitrary {
-                  Arbitrary
-                    .arbitrary[Item] map (Applicative[Bitemporal].point(_))
-                }
+  private val affineIntFunctionTrials: Trials[AffineIntFunction] = for {
+    scale  <- api.integers(-5, 5)
+    offset <- api.integers(-10, 10)
+  } yield AffineIntFunction(scale, offset)
 
-                implicit def arbitraryBitemporalOfInt(implicit
-                    itemArbitrary: Arbitrary[Int]
-                ): Arbitrary[Bitemporal[Int]] = {
-                  def intFrom(item: IntegerHistory) = item.datums.hashCode()
-                  val generatorsThatAlwaysWork = Seq(
-                    5 -> (Arbitrary
-                      .arbitrary[Int] map (Applicative[Bitemporal].point(_))),
-                    10 -> (Gen.oneOf(ids) map (Bitemporal
-                      .withId[IntegerHistory](_) map (_.integerProperty))),
-                    10 -> (Gen.oneOf(ids) map (Bitemporal
-                      .withId[IntegerHistory](_) map (_.integerProperty))),
-                    3 -> Gen.const(
-                      Bitemporal
-                        .wildcard[IntegerHistory] map (_.integerProperty)
-                    ),
-                    10 -> (Gen.oneOf(ids) map (Bitemporal
-                      .withId[IntegerHistory](_) map intFrom)),
-                    10 -> (Gen.oneOf(ids) map (Bitemporal
-                      .withId[IntegerHistory](_) map intFrom)),
-                    3 -> Gen.const(
-                      Bitemporal.wildcard[IntegerHistory] map intFrom
-                    ),
-                    1 -> Gen.const(Bitemporal.none[Int])
-                  )
-                  Arbitrary(Gen.frequency(generatorsThatAlwaysWork: _*))
-                }
+  private def bitemporalRecipeTrials(
+      ids: Seq[IntegerHistory#Id]
+  ): Trials[BitemporalRecipe] = {
+    val nonIdRecipes = Seq(
+      5 -> api.integers.map(PureInt.apply),
+      3 -> api.only(WildcardProperty: BitemporalRecipe),
+      3 -> api.only(WildcardDatumsHash: BitemporalRecipe),
+      2 -> api.only(EmptyBitemporal: BitemporalRecipe)
+    )
+    val idRecipes =
+      if (ids.isEmpty) Seq.empty
+      else
+        Seq(
+          10 -> api.choose(ids).map(PropertyById.apply),
+          10 -> api.choose(ids).map(DatumsHashById.apply)
+        )
+    api.alternateWithWeights(nonIdRecipes ++ idRecipes)
+  }
 
-                implicit def equalForBitemporal[X]: Eq[Bitemporal[X]] = {
-                  (lhs: Bitemporal[X], rhs: Bitemporal[X]) =>
-                    val areEqual = scope.render(lhs) == scope.render(rhs)
-                    if (areEqual)
-                      assert(scope.numberOf(lhs) == scope.numberOf(rhs))
-                    areEqual
-                }
+  private def bitemporalKleisliRecipeTrials(
+      ids: Seq[IntegerHistory#Id]
+  ): Trials[BitemporalKleisliRecipe] = for {
+    branchCount <- api.integers(1, 3)
+    branches    <- bitemporalRecipeTrials(ids).listsOfSize(branchCount)
+    transform   <- affineIntFunctionTrials
+  } yield BitemporalKleisliRecipe(branches.toVector, transform)
 
-                val properties = new Properties("monadPlus")
+  private def bitemporalFunctionRecipeTrials(
+      ids: Seq[IntegerHistory#Id]
+  ): Trials[BitemporalFunctionRecipe] = for {
+    source    <- bitemporalRecipeTrials(ids)
+    transform <- affineIntFunctionTrials
+  } yield BitemporalFunctionRecipe(source, transform)
 
-                implicit val integerEquality: Eq[Int] =
-                  cats.Eq.fromUniversalEquals[Int]
+  @TestFactory
+  def bitemporalShouldObeyMonadAndMonoidLaws(): DynamicTests = {
+    val lawsTestCaseTrials: Trials[LawsTestCase] = for {
+      scopeTestCase <- populatedScopeTestCaseTrials(
+        integerHistoryRecordingsGroupedByIdTrials
+      )
+      ids = scopeTestCase.recordingsGroupedById.map(
+        _.historyId.asInstanceOf[IntegerHistory#Id]
+      )
+      recipeTrials  = bitemporalRecipeTrials(ids)
+      kleisliTrials = bitemporalKleisliRecipeTrials(ids)
+      fnTrials      = bitemporalFunctionRecipeTrials(ids)
+      seedInt         <- api.integers
+      fa              <- recipeTrials
+      fb              <- recipeTrials
+      fc              <- recipeTrials
+      combineAllCount <- api.integers(0, 4)
+      combineAllList  <- recipeTrials.listsOfSize(combineAllCount)
+      fn1             <- affineIntFunctionTrials
+      fn2             <- affineIntFunctionTrials
+      kleisliF        <- kleisliTrials
+      kleisliG        <- kleisliTrials
+      kleisliH        <- kleisliTrials
+      fab             <- fnTrials
+      fbc             <- fnTrials
+    } yield LawsTestCase(
+      scopeTestCase,
+      seedInt,
+      fa,
+      fb,
+      fc,
+      combineAllList.toVector,
+      fn1,
+      fn2,
+      kleisliF,
+      kleisliG,
+      kleisliH,
+      fab,
+      fbc
+    )
 
-                properties.include(
-                  MonadTests[Bitemporal].monad[Int, Int, Int].all
-                )
+    lawsTestCaseTrials.withLimit(100).dynamicTests {
+      case LawsTestCase(
+            scopeTestCase,
+            seedInt,
+            faRecipe,
+            fbRecipe,
+            fcRecipe,
+            combineAllRecipes,
+            fn1,
+            fn2,
+            kleisliF,
+            kleisliG,
+            kleisliH,
+            fabRecipe,
+            fbcRecipe
+          ) =>
+        withPopulatedScope(scopeTestCase) { scope =>
+          def checkBitemporalEq[X](
+              lawName: String,
+              isEq: IsEq[Bitemporal[X]]
+          ): Unit = {
+            val lhsRendered = scope.render(isEq.lhs)
+            val rhsRendered = scope.render(isEq.rhs)
+            withClue(s"Law '$lawName' failed") {
+              assert(lhsRendered == rhsRendered)
+              assert(scope.numberOf(isEq.lhs) == scope.numberOf(isEq.rhs))
+            }
+          }
 
-                properties.include(MonoidTests[Bitemporal[Int]].monoid.all)
-
-                Prop.all(properties.properties map (_._2) toSeq: _*)
+          val bitemporalIntEq: Eq[Bitemporal[Int]] =
+            (lhs: Bitemporal[Int], rhs: Bitemporal[Int]) => {
+              val areEqual = scope.render(lhs) == scope.render(rhs)
+              if (areEqual) {
+                assert(scope.numberOf(lhs) == scope.numberOf(rhs))
               }
-      })
+              areEqual
+            }
+
+          val fa         = faRecipe.build
+          val fb         = fbRecipe.build
+          val fc         = fcRecipe.build
+          val combineAll = combineAllRecipes.map(_.build)
+          val fab        = fabRecipe.build
+          val fbc        = fbcRecipe.build
+
+          val monadLaws  = MonadLaws[Bitemporal]
+          val monoidLaws = MonoidLaws[Bitemporal[Int]]
+
+          // Monad laws
+          checkBitemporalEq(
+            "monadLeftIdentity",
+            monadLaws.monadLeftIdentity(seedInt, kleisliF)
+          )
+          checkBitemporalEq(
+            "monadRightIdentity",
+            monadLaws.monadRightIdentity(fa)
+          )
+          checkBitemporalEq(
+            "kleisliLeftIdentity",
+            monadLaws.kleisliLeftIdentity(seedInt, kleisliF)
+          )
+          checkBitemporalEq(
+            "kleisliRightIdentity",
+            monadLaws.kleisliRightIdentity(seedInt, kleisliF)
+          )
+          checkBitemporalEq(
+            "mapFlatMapCoherence",
+            monadLaws.mapFlatMapCoherence(fa, fn1)
+          )
+
+          // FlatMap laws
+          checkBitemporalEq(
+            "flatMapAssociativity",
+            monadLaws.flatMapAssociativity(fa, kleisliF, kleisliG)
+          )
+          checkBitemporalEq(
+            "flatMapConsistentApply",
+            monadLaws.flatMapConsistentApply(fa, fab)
+          )
+          checkBitemporalEq(
+            "kleisliAssociativity",
+            monadLaws.kleisliAssociativity(
+              kleisliF,
+              kleisliG,
+              kleisliH,
+              seedInt
+            )
+          )
+          checkBitemporalEq(
+            "mproductConsistency",
+            monadLaws.mproductConsistency(fa, kleisliF)
+          )
+          checkBitemporalEq(
+            "tailRecMConsistentFlatMap",
+            monadLaws.tailRecMConsistentFlatMap(seedInt, kleisliF)
+          )
+          checkBitemporalEq(
+            "flatMapFromTailRecMConsistency",
+            monadLaws.flatMapFromTailRecMConsistency(fa, kleisliF)
+          )
+
+          // Applicative, Apply, and Functor laws
+          checkBitemporalEq(
+            "applicativeIdentity",
+            monadLaws.applicativeIdentity(fa)
+          )
+          checkBitemporalEq(
+            "applicativeHomomorphism",
+            monadLaws.applicativeHomomorphism(seedInt, fn1)
+          )
+          checkBitemporalEq(
+            "applicativeInterchange",
+            monadLaws.applicativeInterchange(seedInt, fab)
+          )
+          checkBitemporalEq(
+            "applicativeMap",
+            monadLaws.applicativeMap(fa, fn1)
+          )
+          checkBitemporalEq(
+            "applicativeComposition",
+            monadLaws.applicativeComposition(fa, fab, fbc)
+          )
+          checkBitemporalEq(
+            "apProductConsistent",
+            monadLaws.apProductConsistent(fa, fab)
+          )
+          checkBitemporalEq(
+            "applicativeUnit",
+            monadLaws.applicativeUnit(seedInt)
+          )
+          checkBitemporalEq(
+            "covariantIdentity",
+            monadLaws.covariantIdentity(fa)
+          )
+          checkBitemporalEq(
+            "covariantComposition",
+            monadLaws.covariantComposition(fa, fn1, fn2)
+          )
+
+          // Monoid and Semigroup laws
+          checkBitemporalEq("monoidLeftIdentity", monoidLaws.leftIdentity(fa))
+          checkBitemporalEq("monoidRightIdentity", monoidLaws.rightIdentity(fa))
+          checkBitemporalEq("monoidRepeat0", monoidLaws.repeat0(fa))
+          checkBitemporalEq("monoidCollect0", monoidLaws.collect0)
+          checkBitemporalEq(
+            "monoidCombineAll",
+            monoidLaws.combineAll(combineAll)
+          )
+          val isIdCheck = monoidLaws.isId(fa, bitemporalIntEq)
+          withClue("Law 'monoidIsId' failed") {
+            assert(isIdCheck.lhs == isIdCheck.rhs)
+          }
+          checkBitemporalEq(
+            "semigroupAssociative",
+            monoidLaws.semigroupAssociative(fa, fb, fc)
+          )
+          checkBitemporalEq("semigroupRepeat1", monoidLaws.repeat1(fa))
+          checkBitemporalEq("semigroupRepeat2", monoidLaws.repeat2(fa))
+          val combineAllOptionCheck = monoidLaws.combineAllOption(combineAll)
+          withClue("Law 'semigroupCombineAllOption' failed") {
+            assert(
+              combineAllOptionCheck.lhs.map(scope.render) ==
+                combineAllOptionCheck.rhs.map(scope.render)
+            )
+          }
+        }
     }
   }
 
-  def bitemporalWildcardBehaviour = {
-    it should "match all items of compatible type relevant to a scope" in {
-      val testCaseGenerator = for {
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        obsoleteRecordingsGroupedById <-
-          nonConflictingRecordingsGroupedByIdGenerator
-        seed <- seedGenerator
-        random = new Random(seed)
-        shuffledRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            recordingsGroupedById
-          )
-        shuffledObsoleteRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            obsoleteRecordingsGroupedById
-          )
-        bigShuffledHistoryOverLotsOfThings = intersperseObsoleteEvents(
-          random,
-          shuffledRecordings,
-          shuffledObsoleteRecordings
-        )
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-        queryWhen <- unboundedInstantGenerator
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        queryWhen
-      )
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              recordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              asOfs,
-              queryWhen
-            ) =>
-          Using.resource(makeWorld()) { world =>
-                recordEventsInWorld(
-                  bigShuffledHistoryOverLotsOfThings,
-                  asOfs,
-                  world
-                )
-
-                val scope = world.scopeFor(queryWhen, world.nextRevision)
-
-                val idsInExistence =
-                  (recordingsGroupedById flatMap (_.thePartNoLaterThan(
-                    queryWhen
-                  )) map (_.historyId)) groupBy identity map {
-                    case (id, group) => id -> group.size
-                  } toSet
-
-                val itemsFromWildcardQuery =
-                  scope.render(Bitemporal.wildcard[History]) toList
-
-                val idsFromWildcardQuery =
-                  itemsFromWildcardQuery map (_.id) groupBy identity map {
-                    case (id, group) => id -> group.size
-                  } toSet
-
-                (idsFromWildcardQuery == idsInExistence) :| s"${idsFromWildcardQuery} should be ${idsInExistence}, the items are: $itemsFromWildcardQuery"
-              }
-      })
+  @Test
+  def bitemporalTailRecMShouldBeStackSafe(): Unit =
+    Using.resource(makeWorld()) { world =>
+      val scope = world.scopeFor(PositiveInfinity, world.nextRevision)
+      val isEq  = MonadLaws[Bitemporal].tailRecMStackSafety
+      assert(scope.render(isEq.lhs) == scope.render(isEq.rhs))
+      assert(scope.numberOf(isEq.lhs) == scope.numberOf(isEq.rhs))
     }
 
-    it should "yield unique items" in {
-      val testCaseGenerator = for {
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        obsoleteRecordingsGroupedById <-
-          nonConflictingRecordingsGroupedByIdGenerator
-        seed <- seedGenerator
-        random = new Random(seed)
-        shuffledRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            recordingsGroupedById
-          )
-        shuffledObsoleteRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            obsoleteRecordingsGroupedById
-          )
-        bigShuffledHistoryOverLotsOfThings = intersperseObsoleteEvents(
-          random,
-          shuffledRecordings,
-          shuffledObsoleteRecordings
-        )
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-        queryWhen <- unboundedInstantGenerator
-      } yield (bigShuffledHistoryOverLotsOfThings, asOfs, queryWhen)
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (bigShuffledHistoryOverLotsOfThings, asOfs, queryWhen) =>
-          Using.resource(makeWorld()) { world =>
-                recordEventsInWorld(
-                  bigShuffledHistoryOverLotsOfThings,
-                  asOfs,
-                  world
-                )
+  @TestFactory
+  def aBitemporalWildcardShouldMatchAllItemsOfCompatibleTypeRelevantToAScope()
+      : DynamicTests =
+    mixedScopeTestCaseTrials.withLimit(100).dynamicTests { testCase =>
+      withPopulatedScope(testCase) { scope =>
+        val idsInExistence =
+          testCase.recordingsGroupedById
+            .flatMap(_.thePartNoLaterThan(testCase.queryWhen))
+            .map(_.historyId)
+            .groupBy(identity)
+            .view
+            .mapValues(_.size)
+            .toMap
 
-                val scope = world.scopeFor(queryWhen, world.nextRevision)
+        val itemsFromWildcardQuery =
+          scope.render(Bitemporal.wildcard[History]()).toList
 
-                val itemsFromWildcardQuery =
-                  scope.render(Bitemporal.wildcard[History])
+        val idsFromWildcardQuery =
+          itemsFromWildcardQuery
+            .map(_.id)
+            .groupBy(identity)
+            .view
+            .mapValues(_.size)
+            .toMap
 
-                Prop.all(
-                  itemsFromWildcardQuery
-                    .groupBy(identity)
-                    .map { case (item, group) =>
-                      (1 == group.size) :| s"More than occurrence of item: ${item}} with id: ${item.id}."
-                    } toSeq: _*
-                )
-              }
-      })
+        withClue(s"Items from wildcard query: $itemsFromWildcardQuery") {
+          assert(idsFromWildcardQuery == idsInExistence)
+        }
+      }
     }
+
+  @TestFactory
+  def aBitemporalWildcardShouldYieldUniqueItems(): DynamicTests =
+    mixedScopeTestCaseTrials.withLimit(100).dynamicTests { testCase =>
+      withPopulatedScope(testCase) { scope =>
+        val itemsFromWildcardQuery =
+          scope.render(Bitemporal.wildcard[History]())
+
+        for ((item, group) <- itemsFromWildcardQuery.groupBy(identity)) {
+          withClue(
+            s"More than one occurrence of item: $item with id: ${item.id}."
+          ) {
+            assert(1 == group.size)
+          }
+        }
+      }
+    }
+
+  private def checkAcrossHistoryTypes(
+      bodyFor: HistoryTypeCheck
+  ): Unit = {
+    bodyFor.apply[History]
+    bodyFor.apply[BarHistory]
+    bodyFor.apply[FooHistory]
+    bodyFor.apply[IntegerHistory]
+    bodyFor.apply[MoreSpecificFooHistory]
   }
 
-  def bitemporalQueryUsingAnIdBehaviour = {
-    it should "match a subset of the corresponding wildcard query." in {
-      val testCaseGenerator = for {
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        obsoleteRecordingsGroupedById <-
-          nonConflictingRecordingsGroupedByIdGenerator
-        seed <- seedGenerator
-        random = new Random(seed)
-        shuffledRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            recordingsGroupedById
-          )
-        shuffledObsoleteRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            obsoleteRecordingsGroupedById
-          )
-        bigShuffledHistoryOverLotsOfThings = intersperseObsoleteEvents(
-          random,
-          shuffledRecordings,
-          shuffledObsoleteRecordings
-        )
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-        queryWhen <- unboundedInstantGenerator
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        queryWhen
-      )
-
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              recordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              asOfs,
-              queryWhen
-            ) =>
-          Using.resource(makeWorld()) { world =>
-                recordEventsInWorld(
-                  bigShuffledHistoryOverLotsOfThings,
-                  asOfs,
-                  world
-                )
-
-                val scope = world.scopeFor(queryWhen, world.nextRevision)
-
-                def holdsFor[AHistory <: History: TypeTag]: Prop = {
-                  // The filtering of ids here is hokey - disjoint history types
-                  // can (actually, they do) share the same id type, so we'll
-                  // end up with ids that may be irrelevant to the flavour of
-                  // 'AHistory' we are checking against. This doesn't matter,
-                  // though,
-                  // because the queries we are cross checking allow the
-                  // possibility that there are no items of the specific type to
-                  // match them.
-                  val ids =
-                    (recordingsGroupedById map (_.historyId) filter (_.isInstanceOf[
-                      AHistory#Id
-                    ]) map (_.asInstanceOf[AHistory#Id])).toSet
-
-                  val itemsFromWildcardQuery =
-                    scope.render(Bitemporal.wildcard[AHistory]) toSet
-
-                  if (ids.nonEmpty) {
-                    Prop.all(ids.toSeq map (id => {
-                      val itemsFromSpecificQuery =
-                        scope.render(Bitemporal.withId[AHistory](id)).toSet
-                      Prop(
-                        itemsFromSpecificQuery
-                          .subsetOf(itemsFromWildcardQuery)
-                      ) :| s"${itemsFromSpecificQuery
-                          .map(_.asInstanceOf[ItemExtensionApi].uniqueItemSpecification)} should be a subset of: ${itemsFromWildcardQuery
-                          .map(_.asInstanceOf[ItemExtensionApi].uniqueItemSpecification)}"
-                    }): _*)
-                  } else Prop.undecided
-                }
-
-                Prop.all(
-                  holdsFor[History],
-                  holdsFor[BarHistory],
-                  holdsFor[FooHistory],
-                  holdsFor[IntegerHistory],
-                  holdsFor[MoreSpecificFooHistory]
-                )
-              }
-      })
-    }
-
-    it should "yield items whose id matches the query" in {
-      val testCaseGenerator = for {
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        obsoleteRecordingsGroupedById <-
-          nonConflictingRecordingsGroupedByIdGenerator
-        seed <- seedGenerator
-        random = new Random(seed)
-        shuffledRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            recordingsGroupedById
-          )
-        shuffledObsoleteRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            obsoleteRecordingsGroupedById
-          )
-        bigShuffledHistoryOverLotsOfThings = intersperseObsoleteEvents(
-          random,
-          shuffledRecordings,
-          shuffledObsoleteRecordings
-        )
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-        queryWhen <- unboundedInstantGenerator
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        queryWhen
-      )
-
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              recordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              asOfs,
-              queryWhen
-            ) =>
-          Using.resource(makeWorld()) { world =>
-                recordEventsInWorld(
-                  bigShuffledHistoryOverLotsOfThings,
-                  asOfs,
-                  world
-                )
-
-                val scope = world.scopeFor(queryWhen, world.nextRevision)
-
-                def holdsFor[AHistory <: History: TypeTag]: Prop = {
-                  // The filtering of idsInExistence here is hokey - disjoint
-                  // history types can (actually, they do) share the same id
-                  // type, so we'll
-                  // end up with idsInExistence that may be irrelevant to the
-                  // flavour of 'AHistory' we are checking against. This doesn't
-                  // matter, though,
-                  // because the queries we are checking allow the possibility
-                  // that there are no items of the specific type to match them.
-                  val idsInExistence =
-                    (recordingsGroupedById flatMap (_.thePartNoLaterThan(
-                      queryWhen
-                    )) map (_.historyId) filter (_.isInstanceOf[
-                      AHistory#Id
-                    ]) map (_.asInstanceOf[AHistory#Id])).toSet
-
-                  if (idsInExistence.nonEmpty) {
-                    Prop.all(idsInExistence.toSeq map (id => {
-                      val itemsFromSpecificQuery =
-                        scope.render(Bitemporal.withId[AHistory](id)).toSet
-                      val idsFromItems = itemsFromSpecificQuery map (_.id)
-                      Prop(
-                        idsFromItems.isEmpty || id == idsFromItems.head
-                      ) :| s"idsFromItems.isEmpty || ${id} == idsFromItems.head"
-                    }): _*)
-                  } else Prop.undecided
-                }
-
-                Prop.all(
-                  holdsFor[History],
-                  holdsFor[BarHistory],
-                  holdsFor[FooHistory],
-                  holdsFor[IntegerHistory],
-                  holdsFor[MoreSpecificFooHistory]
-                )
-              }
-      })
-    }
-
-    it should "yield unique items" in {
-      val testCaseGenerator = for {
-
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        obsoleteRecordingsGroupedById <-
-          nonConflictingRecordingsGroupedByIdGenerator
-        seed <- seedGenerator
-        random = new Random(seed)
-        shuffledRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            recordingsGroupedById
-          )
-        shuffledObsoleteRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            obsoleteRecordingsGroupedById
-          )
-        bigShuffledHistoryOverLotsOfThings = intersperseObsoleteEvents(
-          random,
-          shuffledRecordings,
-          shuffledObsoleteRecordings
-        )
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-        queryWhen <- unboundedInstantGenerator
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        queryWhen
-      )
-
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              recordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              asOfs,
-              queryWhen
-            ) =>
-          Using.resource(makeWorld()) { world =>
-                recordEventsInWorld(
-                  bigShuffledHistoryOverLotsOfThings,
-                  asOfs,
-                  world
-                )
-
-                val scope = world.scopeFor(queryWhen, world.nextRevision)
-
-                def holdsFor[AHistory <: History: TypeTag]: Prop = {
-                  // The filtering of idsInExistence here is hokey - disjoint
-                  // history types can (actually, they do) share the same id
-                  // type, so we'll
-                  // end up with idsInExistence that may be irrelevant to the
-                  // flavour of 'AHistory' we are checking against. This doesn't
-                  // matter, though,
-                  // because the queries we are checking allow the possibility
-                  // that there are no items of the specific type to match them.
-                  val idsInExistence =
-                    (recordingsGroupedById flatMap (_.thePartNoLaterThan(
-                      queryWhen
-                    )) map (_.historyId) filter (_.isInstanceOf[
-                      AHistory#Id
-                    ]) map (_.asInstanceOf[AHistory#Id])).toSet
-
-                  if (idsInExistence.nonEmpty)
-                    Prop.all(idsInExistence.toSeq flatMap (id => {
-                      val itemsFromSpecificQuery =
-                        scope.render(Bitemporal.withId[AHistory](id))
-                      itemsFromSpecificQuery.groupBy(identity).map {
-                        case (item, group) =>
-                          Prop(
-                            1 == group.size
-                          ) :| s"More than occurrence of item: ${item} with id: ${item.id}."
-                      }
-                    }): _*)
-                  else Prop.undecided
-                }
-
-                Prop.all(
-                  holdsFor[History],
-                  holdsFor[BarHistory],
-                  holdsFor[FooHistory],
-                  holdsFor[IntegerHistory],
-                  holdsFor[MoreSpecificFooHistory]
-                )
-              }
-      })
-    }
-
-    it should "yield the same identity of item for a given id replicated in a query" in {
-      val testCaseGenerator = for {
-
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        obsoleteRecordingsGroupedById <-
-          nonConflictingRecordingsGroupedByIdGenerator
-        seed <- seedGenerator
-        random = new Random(seed)
-        shuffledRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            recordingsGroupedById
-          )
-        shuffledObsoleteRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            obsoleteRecordingsGroupedById
-          )
-        bigShuffledHistoryOverLotsOfThings = intersperseObsoleteEvents(
-          random,
-          shuffledRecordings,
-          shuffledObsoleteRecordings
-        )
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-        queryWhen <- unboundedInstantGenerator
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        queryWhen
-      )
-
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              recordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              asOfs,
-              queryWhen
-            ) =>
-          Using.resource(makeWorld()) { world =>
-                recordEventsInWorld(
-                  bigShuffledHistoryOverLotsOfThings,
-                  asOfs,
-                  world
-                )
-
-                val scope = world.scopeFor(queryWhen, world.nextRevision)
-
-                def holdsFor[AHistory <: History: TypeTag]: Prop = {
-                  // The filtering of idsInExistence here is hokey - disjoint
-                  // history types can (actually, they do) share the same id
-                  // type, so we'll
-                  // end up with idsInExistence that may be irrelevant to the
-                  // flavour of 'AHistory' we are checking against. This doesn't
-                  // matter, though,
-                  // because the queries we are checking allow the possibility
-                  // that there are no items of the specific type to match them.
-                  val idsInExistence =
-                    (recordingsGroupedById flatMap (_.thePartNoLaterThan(
-                      queryWhen
-                    )) map (_.historyId) filter (_.isInstanceOf[
-                      AHistory#Id
-                    ]) map (_.asInstanceOf[AHistory#Id])).toSet
-
-                  if (idsInExistence.nonEmpty) {
-                    Prop.all(idsInExistence.toSeq map (id => {
-                      val bitemporalQueryOne = Bitemporal.withId[AHistory](id)
-                      val bitemporalQueryTwo = Bitemporal.withId[AHistory](id)
-                      val agglomeratedBitemporalQuery
-                          : Bitemporal[(AHistory, AHistory)] =
-                        (bitemporalQueryOne, bitemporalQueryTwo)
-                          .mapN((_: AHistory, _: AHistory))
-                      val numberOfItems =
-                        scope.numberOf(Bitemporal.withId[AHistory](id))
-                      val itemsFromAgglomeratedQuery =
-                        scope.render(agglomeratedBitemporalQuery).toSet
-                      val repeatedItemPairs: Set[(AHistory, AHistory)] =
-                        itemsFromAgglomeratedQuery filter ((_: AHistory) eq (_: AHistory)).tupled
-                      Prop(
-                        numberOfItems == repeatedItemPairs.size
-                      ) :| s"Expected to have $numberOfItems pairs of the same item repeated, but got: '$repeatedItemPairs'."
-                    }): _*)
-                  } else Prop.undecided
-                }
-
-                Prop.all(
-                  holdsFor[History],
-                  holdsFor[BarHistory],
-                  holdsFor[FooHistory],
-                  holdsFor[IntegerHistory],
-                  holdsFor[MoreSpecificFooHistory]
-                )
-              }
-      })
-    }
+  private trait HistoryTypeCheck {
+    def apply[AHistory <: History: TypeTag]: Unit
   }
 
-  def bitemporalNumberOfBehaviour = {
-    it should "should count the number of items that would be yielded by the query 'withId'" in {
-      val testCaseGenerator = for {
+  @TestFactory
+  def aBitemporalQueryUsingAnIdShouldMatchASubsetOfTheCorrespondingWildcardQuery()
+      : DynamicTests =
+    mixedScopeTestCaseTrials.withLimit(100).dynamicTests { testCase =>
+      withPopulatedScope(testCase) { scope =>
+        val allIds = testCase.recordingsGroupedById.map(_.historyId).toSet
 
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        obsoleteRecordingsGroupedById <-
-          nonConflictingRecordingsGroupedByIdGenerator
-        seed <- seedGenerator
-        random = new Random(seed)
-        shuffledRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            recordingsGroupedById
-          )
-        shuffledObsoleteRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            obsoleteRecordingsGroupedById
-          )
-        bigShuffledHistoryOverLotsOfThings = intersperseObsoleteEvents(
-          random,
-          shuffledRecordings,
-          shuffledObsoleteRecordings
-        )
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-        queryWhen <- unboundedInstantGenerator
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        queryWhen
-      )
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              recordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              asOfs,
-              queryWhen
-            ) =>
-          Using.resource(makeWorld()) { world =>
-                recordEventsInWorld(
-                  bigShuffledHistoryOverLotsOfThings,
-                  asOfs,
-                  world
-                )
+        checkAcrossHistoryTypes(new HistoryTypeCheck {
+          override def apply[AHistory <: History: TypeTag]: Unit = {
+            val itemsFromWildcardQuery =
+              scope.render(Bitemporal.wildcard[AHistory]()).toSet
 
-                val scope = world.scopeFor(queryWhen, world.nextRevision)
+            for (id <- allIds) {
+              val itemsFromSpecificQuery =
+                scope.render(Bitemporal.withId[AHistory](id)).toSet
+              withClue(
+                s"Specific query items ${itemsFromSpecificQuery
+                    .map(_.asInstanceOf[ItemExtensionApi].uniqueItemSpecification)} " +
+                  s"should be a subset of wildcard items ${itemsFromWildcardQuery
+                      .map(_.asInstanceOf[ItemExtensionApi].uniqueItemSpecification)}"
+              ) {
+                assert(itemsFromSpecificQuery.subsetOf(itemsFromWildcardQuery))
+              }
+            }
+          }
+        })
+      }
+    }
 
-                def holdsFor[AHistory <: History: TypeTag]: Prop = {
-                  // The filtering of ids here is hokey - disjoint history types
-                  // can (actually, they do) share the same id type, so we'll
-                  // end up with ids that may be irrelevant to the flavour of
-                  // 'AHistory' we are checking against. This doesn't matter,
-                  // though,
-                  // because the queries we are cross checking allow the
-                  // possibility that there are no items of the specific type to
-                  // match them.
-                  val ids =
-                    (recordingsGroupedById map (_.historyId) filter (_.isInstanceOf[
-                      AHistory#Id
-                    ]) map (_.asInstanceOf[AHistory#Id])).toSet
+  @TestFactory
+  def aBitemporalQueryUsingAnIdShouldYieldItemsWhoseIdMatchesTheQuery()
+      : DynamicTests =
+    mixedScopeTestCaseTrials.withLimit(100).dynamicTests { testCase =>
+      withPopulatedScope(testCase) { scope =>
+        val idsInExistence =
+          testCase.recordingsGroupedById
+            .flatMap(_.thePartNoLaterThan(testCase.queryWhen))
+            .map(_.historyId)
+            .toSet
 
-                  if (ids.nonEmpty) {
-                    Prop.all(ids.toSeq map (id => {
-                      val itemsFromGenericQueryById =
-                        scope.render(Bitemporal.withId[History](id)).toSet
-                      Prop(
-                        itemsFromGenericQueryById.size == scope.numberOf(
-                          Bitemporal.withId[History](id)
-                        )
-                      ) :| s""
-                    }): _*)
-                  } else Prop.undecided
+        checkAcrossHistoryTypes(new HistoryTypeCheck {
+          override def apply[AHistory <: History: TypeTag]: Unit = {
+            for (id <- idsInExistence) {
+              val itemsFromSpecificQuery =
+                scope.render(Bitemporal.withId[AHistory](id))
+              for (item <- itemsFromSpecificQuery) {
+                assert(item.id == id)
+              }
+            }
+          }
+        })
+      }
+    }
+
+  @TestFactory
+  def aBitemporalQueryUsingAnIdShouldYieldUniqueItems(): DynamicTests =
+    mixedScopeTestCaseTrials.withLimit(100).dynamicTests { testCase =>
+      withPopulatedScope(testCase) { scope =>
+        val idsInExistence =
+          testCase.recordingsGroupedById
+            .flatMap(_.thePartNoLaterThan(testCase.queryWhen))
+            .map(_.historyId)
+            .toSet
+
+        checkAcrossHistoryTypes(new HistoryTypeCheck {
+          override def apply[AHistory <: History: TypeTag]: Unit = {
+            for (id <- idsInExistence) {
+              val itemsFromSpecificQuery =
+                scope.render(Bitemporal.withId[AHistory](id))
+              for ((item, group) <- itemsFromSpecificQuery.groupBy(identity)) {
+                withClue(
+                  s"More than one occurrence of item: $item with id: ${item.id}."
+                ) {
+                  assert(1 == group.size)
                 }
-
-                Prop.all(
-                  holdsFor[History],
-                  holdsFor[BarHistory],
-                  holdsFor[FooHistory],
-                  holdsFor[IntegerHistory],
-                  holdsFor[MoreSpecificFooHistory]
-                )
               }
-      })
-    }
-  }
-
-  def bitemporalNoneBehaviour = {
-    it should "not match anything" in {
-      val testCaseGenerator = for {
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        obsoleteRecordingsGroupedById <-
-          nonConflictingRecordingsGroupedByIdGenerator
-        seed <- seedGenerator
-        random = new Random(seed)
-        shuffledRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            recordingsGroupedById
-          )
-        shuffledObsoleteRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            obsoleteRecordingsGroupedById
-          )
-        bigShuffledHistoryOverLotsOfThings = intersperseObsoleteEvents(
-          random,
-          shuffledRecordings,
-          shuffledObsoleteRecordings
-        )
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-        queryWhen <- unboundedInstantGenerator
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        queryWhen
-      )
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (_, bigShuffledHistoryOverLotsOfThings, asOfs, queryWhen) =>
-          Using.resource(makeWorld()) { world =>
-                recordEventsInWorld(
-                  bigShuffledHistoryOverLotsOfThings,
-                  asOfs,
-                  world
-                )
-
-                val scope = world.scopeFor(queryWhen, world.nextRevision)
-
-                scope
-                  .render(Bitemporal.none)
-                  .isEmpty :| "scope.render(Bitemporal.none).isEmpty"
-              }
-      })
-    }
-  }
-
-  def bitemporalQueryBehaviour = {
-    it should "include instances of subtypes" in {
-      val testCaseGenerator = for {
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        obsoleteRecordingsGroupedById <-
-          nonConflictingRecordingsGroupedByIdGenerator
-        seed <- seedGenerator
-        random = new Random(seed)
-        shuffledRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            recordingsGroupedById
-          )
-        shuffledObsoleteRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            obsoleteRecordingsGroupedById
-          )
-        bigShuffledHistoryOverLotsOfThings = intersperseObsoleteEvents(
-          random,
-          shuffledRecordings,
-          shuffledObsoleteRecordings
-        )
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-        queryWhen <- unboundedInstantGenerator
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        queryWhen
-      )
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              recordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              asOfs,
-              queryWhen
-            ) =>
-          Using.resource(makeWorld()) { world =>
-                recordEventsInWorld(
-                  bigShuffledHistoryOverLotsOfThings,
-                  asOfs,
-                  world
-                )
-
-                val scope = world.scopeFor(queryWhen, world.nextRevision)
-
-                def itemsFromWildcardQuery[AHistory <: History: TypeTag] =
-                  scope.render(Bitemporal.wildcard[AHistory]) toSet
-
-                val ids =
-                  (recordingsGroupedById map (_.historyId) filter (_.isInstanceOf[
-                    MoreSpecificFooHistory#Id
-                  ]) map (_.asInstanceOf[MoreSpecificFooHistory#Id])).toSet
-
-                if (itemsFromWildcardQuery[History].nonEmpty || ids.nonEmpty) {
-                  def subsetProperty[AHistory <: History](
-                      itemSubset: Set[AHistory],
-                      itemSuperset: Set[AHistory]
-                  ) =
-                    Prop(
-                      itemSubset
-                        .subsetOf(itemSuperset)
-                    ) :| s"'$itemSubset' should be a subset of '$itemSuperset'."
-
-                  val wildcardProperty =
-                    Prop
-                      .all(
-                        subsetProperty(
-                          itemsFromWildcardQuery[
-                            MoreSpecificFooHistory
-                          ] map (_.asInstanceOf[FooHistory]),
-                          itemsFromWildcardQuery[FooHistory]
-                        ),
-                        subsetProperty(
-                          itemsFromWildcardQuery[
-                            FooHistory
-                          ] map (_.asInstanceOf[History]),
-                          itemsFromWildcardQuery[History]
-                        )
-                      )
-
-                  val genericQueryByIdProperty = Prop.all(ids.toSeq map (id => {
-                    def itemsFromGenericQueryById[
-                        AHistory >: MoreSpecificFooHistory <: History: TypeTag
-                    ] =
-                      scope
-                        .render(
-                          Bitemporal
-                            .withId[AHistory](id.asInstanceOf[AHistory#Id])
-                        )
-                        .toSet
-                    Prop.all(
-                      subsetProperty(
-                        itemsFromGenericQueryById[
-                          MoreSpecificFooHistory
-                        ] map (_.asInstanceOf[FooHistory]),
-                        itemsFromGenericQueryById[FooHistory]
-                      ),
-                      subsetProperty(
-                        itemsFromGenericQueryById[
-                          FooHistory
-                        ] map (_.asInstanceOf[History]),
-                        itemsFromGenericQueryById[History]
-                      )
-                    )
-                  }): _*)
-
-                  Prop.all(wildcardProperty, genericQueryByIdProperty)
-                } else Prop.undecided
-              }
-      })
+            }
+          }
+        })
+      }
     }
 
-    it should "result in read-only items" in {
-      val testCaseGenerator = for {
+  @TestFactory
+  def aBitemporalQueryUsingAnIdShouldYieldTheSameIdentityWhenReplicatedInAQuery()
+      : DynamicTests =
+    mixedScopeTestCaseTrials.withLimit(100).dynamicTests { testCase =>
+      withPopulatedScope(testCase) { scope =>
+        val idsInExistence =
+          testCase.recordingsGroupedById
+            .flatMap(_.thePartNoLaterThan(testCase.queryWhen))
+            .map(_.historyId)
+            .toSet
 
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        obsoleteRecordingsGroupedById <-
-          nonConflictingRecordingsGroupedByIdGenerator
-        seed <- seedGenerator
-        random = new Random(seed)
-        shuffledRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            recordingsGroupedById
-          )
-        shuffledObsoleteRecordings =
-          shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-            random,
-            obsoleteRecordingsGroupedById
-          )
-        bigShuffledHistoryOverLotsOfThings = intersperseObsoleteEvents(
-          random,
-          shuffledRecordings,
-          shuffledObsoleteRecordings
-        )
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-        queryWhen <- unboundedInstantGenerator
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        queryWhen
-      )
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              recordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              asOfs,
-              queryWhen
-            ) =>
-          Using.resource(makeWorld()) { world =>
-                recordEventsInWorld(
-                  bigShuffledHistoryOverLotsOfThings,
-                  asOfs,
-                  world
-                )
-
-                val scope = world.scopeFor(queryWhen, world.nextRevision)
-
-                val allItemsFromWildcard =
-                  scope.render(Bitemporal.wildcard[History]).toList
-
-                val allIdsFromWildcard =
-                  allItemsFromWildcard map (_.id) distinct
-
-                def isReadonly(item: History) = {
-                  intercept[UnsupportedOperationException] {
-                    item.shouldBeUnchanged = false
-                  }
-                  /* intercept[UnsupportedOperationException]{
-                   * item.propertyAllowingSecondOrderMutation :+ "Fred" } */
-                  intercept[UnsupportedOperationException] {
-                    item match {
-                      case integerHistory: IntegerHistory =>
-                        integerHistory.integerProperty =
-                          integerHistory.integerProperty + 1
-                      case fooHistory: FooHistory =>
-                        fooHistory.property1 = "Prohibited"
-                      case barHistory: BarHistory =>
-                        barHistory.method1("No", 0)
-                    }
-                  }
-                  Prop(item.shouldBeUnchanged) :| s"${item}.shouldBeUnchanged"
+        checkAcrossHistoryTypes(new HistoryTypeCheck {
+          override def apply[AHistory <: History: TypeTag]: Unit = {
+            for (id <- idsInExistence) {
+              val bitemporalQueryOne = Bitemporal.withId[AHistory](id)
+              val bitemporalQueryTwo = Bitemporal.withId[AHistory](id)
+              val agglomeratedBitemporalQuery
+                  : Bitemporal[(AHistory, AHistory)] =
+                (bitemporalQueryOne, bitemporalQueryTwo)
+                  .mapN((_: AHistory, _: AHistory))
+              val numberOfItems =
+                scope.numberOf(Bitemporal.withId[AHistory](id))
+              val itemsFromAgglomeratedQuery =
+                scope.render(agglomeratedBitemporalQuery).toSet
+              val repeatedItemPairs =
+                itemsFromAgglomeratedQuery.filter { case (lhs, rhs) =>
+                  lhs eq rhs
                 }
-
-                if (allIdsFromWildcard.nonEmpty) {
-                  Prop.all(
-                    (allItemsFromWildcard map isReadonly) ++ (allIdsFromWildcard flatMap {
-                      id =>
-                        val items = scope.render(Bitemporal.withId[History](id))
-                        items map isReadonly
-                    }): _*
-                  )
-                } else Prop.undecided
+              withClue(
+                s"Expected $numberOfItems repeated same-instance pairs, got: $repeatedItemPairs"
+              ) {
+                assert(numberOfItems == repeatedItemPairs.size)
               }
-      })
+            }
+          }
+        })
+      }
     }
-  }
+
+  @TestFactory
+  def bitemporalNumberOfShouldCountItemsYieldedByWithId(): DynamicTests =
+    mixedScopeTestCaseTrials.withLimit(100).dynamicTests { testCase =>
+      withPopulatedScope(testCase) { scope =>
+        val allIds = testCase.recordingsGroupedById.map(_.historyId).toSet
+
+        checkAcrossHistoryTypes(new HistoryTypeCheck {
+          override def apply[AHistory <: History: TypeTag]: Unit = {
+            for (id <- allIds) {
+              val query = Bitemporal.withId[AHistory](id)
+              assert(scope.render(query).toSet.size == scope.numberOf(query))
+            }
+          }
+        })
+      }
+    }
+
+  @TestFactory
+  def bitemporalNoneShouldNotMatchAnything(): DynamicTests =
+    mixedScopeTestCaseTrials.withLimit(100).dynamicTests { testCase =>
+      withPopulatedScope(testCase) { scope =>
+        assert(scope.render(Bitemporal.none[History]).isEmpty)
+        assert(scope.numberOf(Bitemporal.none[History]) == 0)
+      }
+    }
+
+  @TestFactory
+  def aBitemporalQueryShouldIncludeInstancesOfSubtypes(): DynamicTests =
+    mixedScopeTestCaseTrials.withLimit(100).dynamicTests { testCase =>
+      withPopulatedScope(testCase) { scope =>
+        def itemsFromWildcardQuery[AHistory <: History: TypeTag]: Set[AHistory] =
+          scope.render(Bitemporal.wildcard[AHistory]()).toSet
+
+        val allIds = testCase.recordingsGroupedById.map(_.historyId).toSet
+
+        assert(
+          itemsFromWildcardQuery[MoreSpecificFooHistory]
+            .map(_.asInstanceOf[FooHistory])
+            .subsetOf(itemsFromWildcardQuery[FooHistory])
+        )
+        assert(
+          itemsFromWildcardQuery[FooHistory]
+            .map(_.asInstanceOf[History])
+            .subsetOf(itemsFromWildcardQuery[History])
+        )
+
+        for (id <- allIds) {
+          def itemsFromQueryById[
+              AHistory >: MoreSpecificFooHistory <: History: TypeTag
+          ]: Set[AHistory] =
+            scope.render(Bitemporal.withId[AHistory](id)).toSet
+
+          assert(
+            itemsFromQueryById[MoreSpecificFooHistory]
+              .map(_.asInstanceOf[FooHistory])
+              .subsetOf(itemsFromQueryById[FooHistory])
+          )
+          assert(
+            itemsFromQueryById[FooHistory]
+              .map(_.asInstanceOf[History])
+              .subsetOf(itemsFromQueryById[History])
+          )
+        }
+      }
+    }
+
+  @TestFactory
+  def aBitemporalQueryShouldResultInReadOnlyItems(): DynamicTests =
+    mixedScopeTestCaseTrials.withLimit(100).dynamicTests { testCase =>
+      withPopulatedScope(testCase) { scope =>
+        val allItemsFromWildcard =
+          scope.render(Bitemporal.wildcard[History]()).toList
+        val allIdsFromWildcard = allItemsFromWildcard.map(_.id).distinct
+
+        def verifyReadOnly(item: History): Unit = {
+          assertThrows(
+            classOf[UnsupportedOperationException],
+            () => item.shouldBeUnchanged = false
+          )
+          assertThrows(
+            classOf[UnsupportedOperationException],
+            () =>
+              item match {
+                case integerHistory: IntegerHistory =>
+                  integerHistory.integerProperty =
+                    integerHistory.integerProperty + 1
+                case fooHistory: FooHistory =>
+                  fooHistory.property1 = "Prohibited"
+                case barHistory: BarHistory =>
+                  barHistory.method1("No", 0)
+              }
+          )
+          withClue(s"Item $item should remain unchanged") {
+            assert(item.shouldBeUnchanged)
+          }
+        }
+
+        allItemsFromWildcard.foreach(verifyReadOnly)
+        for {
+          id   <- allIdsFromWildcard
+          item <- scope.render(Bitemporal.withId[History](id))
+        } {
+          verifyReadOnly(item)
+        }
+      }
+    }
 }
