@@ -84,53 +84,21 @@ Plutonium uses **Kryo** for serializing item states into `SnapshotBlob`s.
 
 ## Testing Strategy
 
-Plutonium makes extensive use of **Property-Based Testing (PBT)**.
--   **Shared Behaviours**: Test suites (e.g., `WorldBehaviours`) are defined as traits and mixed into test classes for different `World` implementations. This ensures that all implementations (reference, efficient, persistent) behave identically.
--   **ScalaCheck to Americium**: Currently, tests use ScalaCheck, but there is an ongoing effort to migrate to **Americium** (another project by the same author) for better shrinking and more robust PBT.
+Plutonium makes extensive use of **Property-Based Testing (PBT)** using **JUnit 5**, **Americium**, and **Expecty**:
+-   **Shared Behaviours**: Test suites (e.g., `WorldBehaviours`, `ExperimentalWorldBehaviours`, `BitemporalBehaviours`) are defined as traits and mixed into concrete test classes for each `World` implementation (`WorldReferenceImplementation` and `WorldEfficientInMemoryImplementation`). This ensures both implementations behave identically.
+-   **Americium + JUnit 5**: All legacy ScalaTest / ScalaCheck suites and support files have been migrated to JUnit 5 `@TestFactory` / `DynamicTests` powered by Americium `Trials` (with `ExpectyFlavouredAssert.assert` / `withClue` for diagnostics).
+-   **Mocking**: Behavioural tests that use mocking (e.g., `PatchRecorderSpec`) generate pure immutable test-case data via Americium `Trials` and instantiate/verify ScalaMock expectations per trial via `MockFactoryBase` + `withExpectations`.
+-   **Cats Laws**: Typeclass laws for `Bitemporal` (`MonadLaws` and `MonoidLaws`) are driven directly via Americium `Trials` and `IsEq` assertions rather than Discipline / ScalaCheck.
 
-### ScalaCheck to Americium Migration Guide
+### Writing Americium Property-Based Tests
 
-When migrating tests from ScalaCheck/ScalaTest to Americium/JUnit5, follow these patterns:
+When adding or updating property-based tests, follow these conventions:
 
-#### 1. Test Structure
-Replace ScalaTest `AnyFlatSpec` and `ScalaCheckPropertyChecks` with JUnit5 and Americium's `dynamicTests`.
--   Use `@TestFactory` to return `DynamicTests`.
--   Use `Trials.withLimit(n).dynamicTests { ... }` to execute the property.
-
-#### 2. Generators (`Gen` to `Trials`)
--   `Gen.chooseNum` -> `api.integers`, `api.longs`, etc.
--   `Gen.oneOf` -> `api.alternate` or `api.choices`.
--   `Gen.frequency` -> `api.alternateWithWeights`.
--   `Gen.listOf` -> `trials.lists`.
--   `Gen.sequence` -> `api.sequences`.
-
-#### 3. Recasting `randomBehaviour`
-The legacy tests often use a `Random` instance for manual randomization. In Americium, this should be recast into `Trials` compositions:
--   **Shuffling**: Use `api.shuffles(sequence)`.
--   **Partitioning**: Use `api.splitsIntoPieces(sequence)` or `api.splitsIntoNonEmptyPieces(sequence)`.
--   **Boolean Decisions**: Instead of `random.nextBoolean()`, use `api.booleans` or `api.indexPermutations` to create a shuffled sequence of decisions.
-
-#### 4. Forcing Duplicates
-ScalaCheck tends to reuse scalars, which can lead to accidental collisions. Americium is more thorough and may require explicit steps to force duplicates if the test depends on them (e.g., ID collisions):
--   **Technique**: Use `flatMap` to pick a set of IDs, then `shuffles` to assign them to items, or use a restricted range of integers to increase collision probability.
-
-#### 5. Assertions
-Use **Expecty** for better diagnostics instead of JUnit5 or ScalaTest assertions.
--   Recommended configuration:
-    ```scala
-    object ExpectyFlavouredAssert {
-      val assert: Expecty = new Expecty {
-        override val showLocation: Boolean = true
-        override val showTypes: Boolean    = true
-      }
-    }
-    ```
--   Import `ExpectyFlavouredAssert.assert`.
-
-#### 6. Handling `NoValidTrialsException`
-If a `filter` on a `Trials` is too restrictive, Americium may fail to find enough valid cases.
--   **Preference**: Refactor the generator to be **constructive** (ensuring the condition is met by design) rather than using `filter`.
--   **Fallback**: Use `org.junit.jupiter.api.Assumptions.assumeTrue` within the test body to skip invalid cases.
+1.  **Test Structure**: Use JUnit 5 `@TestFactory` returning `DynamicTests`, with `trials.withLimit(n).dynamicTests { ... }` (or `withStrategy`). Import `com.sageserpent.americium.junit5.{DynamicTests, Syntax}` rather than `junit5._` when `java.time.Instant` is imported, to avoid shadowing `_root_.java`.
+2.  **Pure `Trials` Compositions**: Express randomness declaratively via `Trials` (`api.shuffles`, `api.splitsIntoPieces`, `api.splitsIntoNonEmptyPieces`, `api.pickAlternatelyFrom`, `api.alternate`, `api.alternateWithWeights`, `api.booleans`) rather than seeded `scala.util.Random` instances, so failing cases shrink cleanly.
+3.  **Forcing Duplicates / Collisions**: Americium explores wide ranges (e.g., full 64-bit `Long`s and extreme `Instant`s). When a property depends on collisions (same IDs, overlapping timestamps, boundary cutoffs), bias or construct duplicates explicitly (e.g., via `listsWithATendencyToHarbourDuplicatesOfSize`, small ID pools, or choosing boundary timestamps from generated events). Note that `BlobStorageOnH2` unpacks finite instants via `toEpochMilli`, so H2 storage tests must construct finite instants via `Instant.ofEpochMilli(...)`.
+4.  **Assertions**: Import `com.sageserpent.plutonium.utilities.ExpectyFlavouredAssert.{assert, withClue}` for rich failure diagnostics.
+5.  **Avoiding `NoValidTrialsException` and Excessive Rejections**: Prefer **constructive** generators (e.g., sorting two generated instants to obtain `earlier <= later`) over `filter` or `Trials.reject()`. Use `Trials.reject()` or `Assumptions.assumeTrue` only as a fallback.
 
 ## Danger Zones & Caveats
 
@@ -142,30 +110,26 @@ If a `filter` on a `Trials` is too restrictive, Americium may fail to find enoug
 
 Based on [Issue #71](https://github.com/sageserpent-open/plutonium/issues/71), the project is heading towards:
 1.  **Scala 3 Migration**: While the project has moved to Scala 2.13, Scala 3 is still in the future.
-2.  **Americium Integration**: Replacing ScalaCheck with Americium for all PBT.
-3.  **Code Cleanup**: Streamlining the multiple `World` implementations and improving the mix of functional/imperative code.
-4.  **Performance Improvements**: Refining the efficient implementations and potentially revisiting storage backends.
+2.  **Code Cleanup**: Streamlining the multiple `World` implementations and improving the mix of functional/imperative code.
+3.  **Performance Improvements**: Refining the efficient implementations and potentially revisiting storage backends.
 
 ## Guidance for Agents
 
 ### Running Tests
-Plutonium uses SBT. To run all tests:
+Plutonium uses SBT targeting Java 17 (newer JDKs such as Java 26 disable ByteBuddy's default `Unsafe` class injection). To run all tests:
 ```bash
 sbt test
 ```
-To run tests for a specific implementation (e.g., the reference implementation):
+(If your default `java` is newer than Java 17, pass `-java-home /path/to/jdk-17` to `sbt`.)
+
+To run tests for a specific suite (e.g., the reference world behaviours):
 ```bash
-sbt "testOnly *WorldReferenceImplementationSpec"
+sbt "testOnly *WorldBehavioursUsingWorldReferenceImplementation"
 ```
 
 ### Key Principles
 -   **Verify Across Implementations**: If you modify core logic, ensure you run tests against both the reference and efficient implementations. Use the shared behaviour traits to keep them in sync.
--   **ScalaCheck to Americium Migration**: When migrating tests from ScalaCheck to Americium:
-    -   Use JUnit5 `@TestFactory` and Americium's `dynamicTests`.
-    -   Replace ScalaCheck `Gen` with Americium `Trials`.
-    -   Recast `randomBehaviour` (manual randomization) into `Trials` compositions. Use `api.shuffles` for shuffling and `api.splitsIntoPieces` / `api.splitsIntoNonEmptyPieces` for partitioning.
-    -   Use Expecty `assert` for better failure diagnostics instead of standard JUnit5 or ScalaTest matchers.
-    -   Be careful with `filter` on `Trials`; if too restrictive, it may lead to `NoValidTrialsException`. Prefer constructive generation or use `org.junit.jupiter.api.Assumptions.assumeTrue` within the test body to skip invalid cases.
+-   **Americium / JUnit 5 PBT**: Write property-based tests with JUnit 5 `@TestFactory`, Americium `Trials`, and Expecty `assert` / `withClue`. Prefer constructive `Trials` generation over `filter` or `Trials.reject()`.
 -   **Respect Bitemporality**: Always consider both "event time" (real-world) and "revision time" (system knowledge) when thinking about how data is stored or queried.
 -   **No Direct State Access**: Remember that event lambdas should not read state from the objects they are mutating; they should be a "canned sequence" of commands.
 -   **Edit Source, Not Artifacts**: Avoid editing generated code or artifacts. Tracing back to the source is essential, especially with ByteBuddy-generated proxies.

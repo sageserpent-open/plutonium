@@ -45,8 +45,16 @@ lazy val settings = Seq(
   publishMavenStyle := true,
   licenses += ("MIT", url("http://opensource.org/licenses/MIT")),
   bintrayVcsUrl := Some("git@github.com:sageserpent-open/plutonium.git"),
-  Test / fork   := true,
+  Test / fork               := true,
   Test / testForkedParallel := true,
+  Test / logLevel           := Level.Error,
+  // `JUnitXmlTestsListener` buffers every dynamic test display name in the
+  // parent sbt JVM heap; with Americium's multi-kilobyte pretty-printed test
+  // case names across thousands of trials, this causes severe GC thrashing and
+  // OOMs during XML serialization.
+  Test / testListeners := (Test / testListeners).value.filterNot(
+    _.isInstanceOf[sbt.JUnitXmlTestsListener]
+  ),
   Test / javaOptions ++= openSesames,
   Benchmark / fork := true,
   Benchmark / javaOptions ++= openSesames
