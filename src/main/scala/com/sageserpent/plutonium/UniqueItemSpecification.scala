@@ -1,10 +1,10 @@
 package com.sageserpent.plutonium
 
-import scala.reflect.runtime.universe.Type
+import scala.reflect.{ClassTag, classTag}
 
 object UniqueItemSpecification {
-  def apply(id: Any, typeTagType: Type): UniqueItemSpecification =
-    UniqueItemSpecification(id, classFromType(typeTagType))
+  def forItem[Item: ClassTag](id: Any): UniqueItemSpecification =
+    UniqueItemSpecification(id, classTag[Item].runtimeClass)
 }
 
 case class UniqueItemSpecification(id: Any, clazz: Class[_])

@@ -13,7 +13,6 @@ import net.bytebuddy.{ByteBuddy, NamingStrategy}
 import java.lang.reflect.Modifier
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
-import scala.reflect.runtime.universe.{Super => _, This => _}
 
 private[plutonium] object ProxyFactory {
   private val byteBuddy = new ByteBuddy()

@@ -16,7 +16,7 @@ import java.lang.reflect.Method
 import java.time.Instant
 import java.util.concurrent.Callable
 import scala.collection.mutable
-import scala.reflect.runtime.universe.{This => _, _}
+import scala.reflect.{ClassTag, classTag}
 import scala.util.Using
 
 /** An event denotes some activity on a set of items taking place at a specific
@@ -228,48 +228,48 @@ case class Change(when: Unbounded[Instant], patches: Seq[AbstractPatch])
     extends Event
 
 object Change {
-  def forOneItem[Item: TypeTag](
+  def forOneItem[Item: ClassTag](
       when: Instant
   )(id: Any, update: Item => Unit): Change =
     forOneItem(Finite(when))(id, update)
 
-  def forOneItem[Item: TypeTag](id: Any, update: Item => Unit): Change =
+  def forOneItem[Item: ClassTag](id: Any, update: Item => Unit): Change =
     forOneItem(NegativeInfinity)(id, update)
 
-  def forOneItem[Item: TypeTag](
+  def forOneItem[Item: ClassTag](
       when: Unbounded[Instant]
   )(id: Any, update: Item => Unit): Change = {
     Change(
       when,
       capturePatches((recorderFactory: RecorderFactory) => {
         val recorder =
-          recorderFactory[Item](UniqueItemSpecification(id, typeOf[Item]))
+          recorderFactory[Item](UniqueItemSpecification.forItem[Item](id))
         update(recorder)
       })
     )
   }
 
-  def forTwoItems[Item1: TypeTag, Item2: TypeTag](
+  def forTwoItems[Item1: ClassTag, Item2: ClassTag](
       when: Instant
   )(id1: Any, id2: Any, update: (Item1, Item2) => Unit): Change =
     forTwoItems(Finite(when))(id1, id2, update)
 
-  def forTwoItems[Item1: TypeTag, Item2: TypeTag](
+  def forTwoItems[Item1: ClassTag, Item2: ClassTag](
       id1: Any,
       id2: Any,
       update: (Item1, Item2) => Unit
   ): Change =
     forTwoItems(NegativeInfinity)(id1, id2, update)
 
-  def forTwoItems[Item1: TypeTag, Item2: TypeTag](
+  def forTwoItems[Item1: ClassTag, Item2: ClassTag](
       when: Unbounded[Instant]
   )(id1: Any, id2: Any, update: (Item1, Item2) => Unit): Change = Change(
     when,
     capturePatches((recorderFactory: RecorderFactory) => {
       val recorder1 =
-        recorderFactory[Item1](UniqueItemSpecification(id1, typeOf[Item1]))
+        recorderFactory[Item1](UniqueItemSpecification.forItem[Item1](id1))
       val recorder2 =
-        recorderFactory[Item2](UniqueItemSpecification(id2, typeOf[Item2]))
+        recorderFactory[Item2](UniqueItemSpecification.forItem[Item2](id2))
       update(recorder1, recorder2)
     })
   )
@@ -316,14 +316,12 @@ case class Annihilation(
 }
 
 object Annihilation {
-  def apply[Item: TypeTag](definiteWhen: Instant, id: Any): Annihilation = {
-    val itemType = typeOf[Item]
-
-    if (typeOf[Nothing] =:= itemType)
+  def apply[Item: ClassTag](definiteWhen: Instant, id: Any): Annihilation = {
+    if (ClassTag.Nothing == classTag[Item])
       throw new RuntimeException(
         s"attempt to annihilate an item '$id' without an explicit type."
       )
 
-    Annihilation(definiteWhen, UniqueItemSpecification(id, itemType))
+    Annihilation(definiteWhen, UniqueItemSpecification.forItem[Item](id))
   }
 }

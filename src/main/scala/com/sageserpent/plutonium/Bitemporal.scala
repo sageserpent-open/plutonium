@@ -2,7 +2,7 @@ package com.sageserpent.plutonium
 
 import cats.Monad
 
-import scala.reflect.runtime.universe._
+import scala.reflect.{ClassTag, classTag}
 
 /** Selects items from an [[ItemCache]], which for client code is typically a
   * [[Scope]].<p>A [[Bitemporal]] supports applicative operations, so
@@ -78,8 +78,8 @@ object Bitemporal {
     *   A [[Bitemporal]] that selects items by id and assignment compatible
     *   class.
     */
-  def withId[Item: TypeTag](id: Any): Bitemporal[Item] =
-    IdentifiedItemsBitemporalResult(UniqueItemSpecification(id, typeOf[Item]))
+  def withId[Item: ClassTag](id: Any): Bitemporal[Item] =
+    IdentifiedItemsBitemporalResult(UniqueItemSpecification.forItem[Item](id))
 
   /** @param clazz
     * @tparam Item
@@ -93,8 +93,10 @@ object Bitemporal {
     * @return
     *   A [[Bitemporal]] that selects items by assignment compatible class.
     */
-  def wildcard[Item: TypeTag](): Bitemporal[Item] =
-    WildcardBitemporalResult[Item](classFromType(typeOf[Item]))
+  def wildcard[Item: ClassTag](): Bitemporal[Item] =
+    WildcardBitemporalResult[Item](
+      classTag[Item].runtimeClass.asInstanceOf[Class[Item]]
+    )
 
   /** @tparam Item
     * @return

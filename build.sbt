@@ -18,17 +18,14 @@ ThisBuild / scalacOptions ++= Seq(s"--release:$javaVersion")
 lazy val settings = Seq(
   organization := "com.sageserpent",
   name         := "plutonium",
-  libraryDependencies += "org.scala-lang.modules" %% "scala-java8-compat" % "1.0.2",
   libraryDependencies += "org.typelevel" %% "cats-core"      % "2.13.0",
   libraryDependencies += "org.typelevel" %% "alleycats-core" % "2.13.0",
   libraryDependencies += "net.bytebuddy"  % "byte-buddy"     % "1.18.10",
   libraryDependencies += "org.scala-lang.modules" %% "scala-collection-contrib" % "0.4.0",
-  libraryDependencies += "org.scala-lang" % "scala-reflect" % "2.13.18",
   libraryDependencies += "io.altoo" %% "scala-kryo-serialization" % "1.5.2",
   libraryDependencies += "io.getnelson.quiver" %% "core"       % "8.1.0",
   libraryDependencies += "de.sciss"            %% "fingertree" % "1.5.5",
   libraryDependencies += "com.google.guava"     % "guava"      % "33.6.0-jre",
-  libraryDependencies += "com.github.ben-manes.caffeine" % "caffeine" % "3.2.4",
   libraryDependencies += "org.scalikejdbc" %% "scalikejdbc" % "4.3.5",
   libraryDependencies += "com.h2database" % "h2" % "2.1.212", // Versions >= 2.1.214 break the tests for `BlobStorageOnH2`.
   libraryDependencies += "com.zaxxer" % "HikariCP"  % "7.1.0",

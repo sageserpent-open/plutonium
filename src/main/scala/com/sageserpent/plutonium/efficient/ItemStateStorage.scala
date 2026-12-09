@@ -55,8 +55,8 @@ trait ItemStateStorage { itemStateStorageObject =>
   protected type ItemSuperType
   protected val clazzOfItemSuperType: Class[ItemSuperType]
 
-  implicit def kryoEnhancement(kryo: Kryo) = new AnyRef {
-    def isDealingWithTopLevelObject = 1 == kryo.getDepth
+  implicit class KryoEnhancement(val kryo: Kryo) {
+    def isDealingWithTopLevelObject: Boolean = 1 == kryo.getDepth
 
     // NOTE: we have to cache the serializer so that it remains associated with
     // the Kryo instance it was created with - this is because some of the Kryo
@@ -64,11 +64,11 @@ trait ItemStateStorage { itemStateStorageObject =>
     // pick it up from the chain of calls resulting from an initial
     // (de)serialization. The field and argument references *must* refer to the
     // same Kryo instance though, otherwise things will go wrong.
-    def underlyingSerializerFor(clazz: Class[_]) = {
+    def underlyingSerializerFor(clazz: Class[_]): Serializer[_] = {
       val context = kryo.getContext
         .asInstanceOf[ObjectMap[Any, Any]] // Ugh! This will work in practice because the type parameters to 'ObjectMap' are a lie anyway.
       val key = clazz -> itemStateStorageObject
-      if (context.containsKey(key)) context.get(key)
+      if (context.containsKey(key)) context.get(key).asInstanceOf[Serializer[_]]
       else {
         val serializer = defaultSerializerFactory.newSerializer(kryo, clazz)
         context.put(key, serializer)

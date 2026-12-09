@@ -10,7 +10,6 @@ import net.bytebuddy.implementation.MethodDelegation
 import net.bytebuddy.matcher.ElementMatcher
 
 import java.util.UUID
-import scala.reflect.runtime.universe.{Super => _, This => _}
 
 private[plutonium] object PersistentItemProxyFactory {
   trait AcquiredState extends StatefulItemProxyFactory.AcquiredState {

@@ -5,7 +5,7 @@ import com.sageserpent.plutonium.utilities.{Finite, NegativeInfinity, Unbounded}
 
 import java.time.Instant
 import java.util.Optional
-import scala.compat.java8.OptionConverters.RichOptionalGeneric
+import scala.jdk.OptionConverters._
 import scala.jdk.CollectionConverters._
 import scala.language.postfixOps
 
@@ -124,7 +124,7 @@ trait World extends AutoCloseable {
       events: java.util.Map[_ <: EventId, Optional[Event]],
       asOf: Instant
   ): Revision = {
-    revise_(events.asScala.mapValues(_.asScala) toMap, asOf)
+    revise_(events.asScala.view.mapValues(_.toScala).toMap, asOf)
   }
 
   /** Convenience overload to book in a single event.

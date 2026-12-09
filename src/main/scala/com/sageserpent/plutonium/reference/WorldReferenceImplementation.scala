@@ -324,6 +324,6 @@ class WorldReferenceImplementation(mutableState: MutableState)
     override def allItems[Item](clazz: Class[Item]): LazyList[Item] =
       identifiedItemsScope.allItems(clazz)
 
-    identifiedItemsScope.populate(when, eventTimeline(nextRevision))
+    identifiedItemsScope.populate(when, eventTimeline(this.nextRevision))
   }
 }

@@ -151,7 +151,7 @@ trait IdentifiedItemAccessUsingBlobStorage
         def itemIsLocked: Boolean = false
 
         override def recordAnnihilation(): Unit = {
-          ancestorKeyOfAnnihilatedItem = itemStateUpdateKey
+          ancestorKeyOfAnnihilatedItem = this.itemStateUpdateKey
           super.recordAnnihilation()
         }
 

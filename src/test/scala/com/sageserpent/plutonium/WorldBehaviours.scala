@@ -15,7 +15,7 @@ import com.sageserpent.plutonium.WorldBehavioursSupport.changeError
 
 import scala.collection.immutable.TreeMap
 import scala.language.postfixOps
-import scala.reflect.runtime.universe.TypeTag
+import scala.reflect.ClassTag
 import scala.util.Using
 
 object WorldBehaviours {
@@ -640,7 +640,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
             ((fooHistoryId, referrers), constructorIndices) <-
               fooHistoryIdsToLinearizationIndices.keys.toSeq zip referringHistoryIdGroups zip eventConstructorIndicesGroups
           } yield {
-            def referTo[AHistory <: History: TypeTag](
+            def referTo[AHistory <: History: ClassTag](
                 referringHistoryId: ReferringHistory#Id
             ) =
               Change.forTwoItems[ReferringHistory, AHistory](
@@ -675,7 +675,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           val scope = world.scopeFor(NegativeInfinity, sharedAsOf)
 
           for (fooHistoryId <- fooHistoryIdsToLinearizationIndices.keys) {
-            def fetch[AHistory <: History: TypeTag] =
+            def fetch[AHistory <: History: ClassTag] =
               scope.render(Bitemporal.withId[AHistory](fooHistoryId))
             val waysOfFetchingHistory =
               Array(
