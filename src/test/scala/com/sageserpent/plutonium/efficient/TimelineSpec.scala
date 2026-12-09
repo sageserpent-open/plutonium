@@ -8,7 +8,7 @@ import com.sageserpent.plutonium.{
   Event,
   ItemCache,
   WorldBehavioursSupport,
-  intersperseObsoleteEventsAmericium
+  intersperseObsoleteEvents
 }
 import org.junit.jupiter.api.TestFactory
 
@@ -16,7 +16,7 @@ import _root_.java.time.Instant
 import scala.collection.immutable.TreeMap
 
 object TimelineSpec {
-  type SpecificEventId = intersperseObsoleteEventsAmericium.EventId
+  type SpecificEventId = intersperseObsoleteEvents.EventId
 
   case class BlockBookingTestCase(
       recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
@@ -100,7 +100,7 @@ class TimelineSpec extends WorldBehavioursSupport {
       obsoleteEvents = obsoleteRecordingsGroupedById
         .flatMap(_.events)
         .map(_._2)
-      severalRevisionBookings <- intersperseObsoleteEventsAmericium(
+      severalRevisionBookings <- intersperseObsoleteEvents(
         events,
         obsoleteEvents
       )

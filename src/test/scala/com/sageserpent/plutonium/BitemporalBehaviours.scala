@@ -26,7 +26,7 @@ object BitemporalBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -123,7 +123,7 @@ trait BitemporalBehaviours extends WorldBehavioursSupport {
       shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
         obsoleteRecordingsGroupedById
       )
-    bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+    bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
       shuffledRecordings,
       shuffledObsoleteRecordings
     )

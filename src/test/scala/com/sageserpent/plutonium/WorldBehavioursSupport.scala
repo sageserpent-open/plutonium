@@ -362,7 +362,7 @@ trait WorldBehavioursSupport {
 
   def recordEventsInWorld(
                            bigShuffledHistoryOverLotsOfThings: Seq[Iterable[
-                             (Option[(Unbounded[Instant], Event)], intersperseObsoleteEventsAmericium.EventId)
+                             (Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)
                            ]],
                            asOfs: Seq[Instant],
                            world: World
@@ -384,7 +384,7 @@ trait WorldBehavioursSupport {
 
   def revisionActions(
       bigShuffledHistoryOverLotsOfThings: Seq[Iterable[
-        (Option[(Unbounded[Instant], Event)], intersperseObsoleteEventsAmericium.EventId)
+        (Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)
       ]],
       asOfs: Seq[Instant],
       world: World
@@ -395,7 +395,7 @@ trait WorldBehavioursSupport {
 
   def revisionActions(
       bigShuffledHistoryOverLotsOfThings: Seq[Iterable[
-        (Option[(Unbounded[Instant], Event)], intersperseObsoleteEventsAmericium.EventId)
+        (Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)
       ]],
       asOfsIterator: Iterator[Instant],
       world: World
@@ -413,10 +413,10 @@ trait WorldBehavioursSupport {
 
   def liftRecordings(
       bigShuffledHistoryOverLotsOfThings: Seq[Seq[
-        ((Unbounded[Instant], Event), intersperseObsoleteEventsAmericium.EventId)
+        ((Unbounded[Instant], Event), intersperseObsoleteEvents.EventId)
       ]]
   ): Seq[Seq[
-    (Some[(Unbounded[Instant], Event)], intersperseObsoleteEventsAmericium.EventId)
+    (Some[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)
   ]] = {
     bigShuffledHistoryOverLotsOfThings map (_ map { case (recording, eventId) =>
       Some(recording) -> eventId
@@ -425,7 +425,7 @@ trait WorldBehavioursSupport {
 
   def recordEventsInWorldWithoutGivingUpOnFailure(
       bigShuffledHistoryOverLotsOfThings: Seq[Iterable[
-        (Option[(Unbounded[Instant], Event)], intersperseObsoleteEventsAmericium.EventId)
+        (Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)
       ]],
       asOfs: Seq[Instant],
       world: World

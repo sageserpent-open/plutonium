@@ -25,7 +25,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -41,7 +41,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -55,7 +55,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -70,7 +70,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -85,7 +85,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -115,7 +115,7 @@ object WorldBehaviours {
   case class HistoryTestCase(
                               recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
                               bigShuffledHistoryOverLotsOfThings: Seq[
-        Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEventsAmericium.EventId)]
+        Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)]
       ],
                               asOfs: Seq[Instant],
                               queryWhen: Unbounded[Instant]
@@ -129,7 +129,7 @@ object WorldBehaviours {
         WorldBehavioursSupport#RecordingsForAnId
       ],
       bigShuffledHistoryOverLotsOfThings: Seq[
-        Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEventsAmericium.EventId)]
+        Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)]
       ],
       asOfs: Seq[Instant],
       queryWhen: Unbounded[Instant]
@@ -140,7 +140,7 @@ object WorldBehaviours {
         WorldBehavioursSupport#RecordingsForAnId
       ],
       bigShuffledHistoryOverLotsOfThings: Seq[
-        Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEventsAmericium.EventId)]
+        Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)]
       ],
       asOfs: Seq[Instant],
       referencingEventWhen: Unbounded[Instant]
@@ -148,7 +148,7 @@ object WorldBehaviours {
 
   case class RevisionTestCase(
       bigShuffledHistoryOverLotsOfThings: Seq[
-        Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEventsAmericium.EventId)]
+        Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)]
       ],
       asOfs: Seq[Instant]
   )
@@ -159,7 +159,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -172,7 +172,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -187,7 +187,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -195,7 +195,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -210,7 +210,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -218,7 +218,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -233,7 +233,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -246,7 +246,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -259,7 +259,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -274,7 +274,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -288,7 +288,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -296,7 +296,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -312,7 +312,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -323,7 +323,7 @@ object WorldBehaviours {
 
   case class ArbitraryScopesTestCase(
       testCaseSubsections: Seq[
-        (List[WorldBehavioursSupport#RecordingsForAnId], Seq[Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEventsAmericium.EventId)]])
+        (List[WorldBehavioursSupport#RecordingsForAnId], Seq[Seq[(Option[(Unbounded[Instant], Event)], intersperseObsoleteEvents.EventId)]])
       ],
       asOfsForSubsections: Seq[Seq[Instant]],
       queryWhen: Unbounded[Instant]
@@ -335,7 +335,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -343,7 +343,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -356,7 +356,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -370,7 +370,7 @@ object WorldBehaviours {
         Seq[
           (
               Option[(Unbounded[Instant], Event)],
-              intersperseObsoleteEventsAmericium.EventId
+              intersperseObsoleteEvents.EventId
           )
         ]
       ],
@@ -1012,7 +1012,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -1269,7 +1269,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
       shuffledObsoleteRecordings <- shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
         obsoleteRecordingsGroupedById
       )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -1373,7 +1373,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
       shuffledObsoleteRecordings <- shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
         obsoleteRecordingsGroupedById
       )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -1488,7 +1488,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -1552,7 +1552,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -1642,7 +1642,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
       shuffledObsoleteRecordings <- shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
         obsoleteRecordingsGroupedById
       )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -1730,7 +1730,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -1859,7 +1859,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -2003,7 +2003,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -2085,7 +2085,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -2129,7 +2129,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -2173,7 +2173,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -2219,7 +2219,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -2265,7 +2265,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -2309,7 +2309,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -2376,7 +2376,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -2475,7 +2475,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -2567,7 +2567,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -2837,7 +2837,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -2910,7 +2910,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -3215,7 +3215,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -3307,7 +3307,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordingsForAbstractedHistories,
         shuffledObsoleteRecordings
       )
@@ -3355,7 +3355,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -3492,7 +3492,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -3695,7 +3695,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           obsoleteRecordings
         )
       bigShuffledHistoryOverLotsOfThings <-
-        intersperseObsoleteEventsAmericium(
+        intersperseObsoleteEvents(
           shuffledRecordings,
           shuffledObsoleteRecordings
         )
@@ -3761,7 +3761,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
           recordings
         )
       bigShuffledHistoryOverLotsOfThings <-
-        intersperseObsoleteEventsAmericium(
+        intersperseObsoleteEvents(
           shuffledRecordings,
           shuffledObsoleteRecordings
         )
@@ -3897,7 +3897,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -3966,7 +3966,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
       shuffledRecordings <- shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
         recordingsGroupedById
       )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents
         .chunkKeepingEventIdsUniquePerChunk(
           shuffledRecordings.zipWithIndex
         )
@@ -3983,7 +3983,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
       annulmentsGalore <- api
         .shuffles(eventIdsThatMayBeSpuriousAndDuplicated)
         .flatMap(shuffledIds =>
-          intersperseObsoleteEventsAmericium.chunkKeepingEventIdsUniquePerChunk(
+          intersperseObsoleteEvents.chunkKeepingEventIdsUniquePerChunk(
             shuffledIds.map((None: Option[(Unbounded[Instant], Event)]) -> _)
           )
         )
@@ -4089,7 +4089,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -4183,7 +4183,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
         shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
           obsoleteRecordingsGroupedById
         )
-      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEventsAmericium(
+      bigShuffledHistoryOverLotsOfThings <- intersperseObsoleteEvents(
         shuffledRecordings,
         shuffledObsoleteRecordings
       )
@@ -4232,7 +4232,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
                           Seq[
                             (
                                 Option[(Unbounded[Instant], Event)],
-                                intersperseObsoleteEventsAmericium.EventId
+                                intersperseObsoleteEvents.EventId
                             )
                           ]
                         ]
@@ -4240,7 +4240,7 @@ trait WorldBehaviours extends WorldBehavioursSupport {
                     Seq[Instant]
                 )
               ],
-              maximumEventIdFromPreviousSubsection: intersperseObsoleteEventsAmericium.EventId
+              maximumEventIdFromPreviousSubsection: intersperseObsoleteEvents.EventId
           ): LazyList[(World.Revision, List[WorldBehavioursSupport#RecordingsForAnId])] =
             subsections match {
               case (
