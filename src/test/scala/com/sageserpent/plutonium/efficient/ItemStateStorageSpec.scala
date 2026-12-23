@@ -1,27 +1,27 @@
 package com.sageserpent.plutonium.efficient
 
-import com.sageserpent.americium.utilities.randomEnrichment._
-import com.sageserpent.plutonium.{SharedGenerators, UniqueItemSpecification}
-import org.scalacheck.Prop.propBoolean
-import org.scalacheck.{Gen, Prop}
-import org.scalatest.flatspec.AnyFlatSpec
-import org.scalatest.matchers.should.Matchers
-import org.scalatestplus.scalacheck.Checkers
+import com.sageserpent.americium.Trials
+import com.sageserpent.americium.Trials.api
+import com.sageserpent.americium.junit5.{DynamicTests, Syntax}
+import com.sageserpent.plutonium.UniqueItemSpecification
+import com.sageserpent.plutonium.utilities.ExpectyFlavouredAssert.{
+  assert,
+  withClue
+}
+import org.junit.jupiter.api.TestFactory
 
 import java.util.UUID
-import scala.language.postfixOps
-import scala.util.Random
 
 object MarkSyntax {
-  implicit class MarkEnrichment(mark: Int) {
-    def isEven = 0 == mark % 2
+  implicit class MarkEnrichment(val mark: Int) extends AnyVal {
+    def isEven: Boolean = 0 == mark % 2
   }
 }
 
 object GraphNode {
-  implicit val ordering = Ordering.by[GraphNode, Int](_.mark)
-  type EventId = String
-  val noGraphNodes      = Set.empty[GraphNode]
+  implicit val ordering: Ordering[GraphNode] =
+    Ordering.by[GraphNode, Int](_.mark)
+  val noGraphNodes: Set[GraphNode] = Set.empty[GraphNode]
 }
 
 case class Payload(x: Int, y: String)
@@ -32,12 +32,10 @@ trait GraphNode {
   type Id
 
   val id: Id
-  val payload = Payload(12345, "STUFF")
-  var lifecycleUUID: UUID = UUID.randomUUID()
-  var itemStateUpdateKey: Option[ItemStateUpdateKey] =
-    None
-  private var _referencedNodes: Set[GraphNode] = noGraphNodes
-  private var _mark: Int = 0
+  val payload: Payload                               = Payload(12345, "STUFF")
+  var lifecycleUUID: UUID                            = UUID.randomUUID()
+  var itemStateUpdateKey: Option[ItemStateUpdateKey] = None
+  private var _referencedNodes: Set[GraphNode]       = noGraphNodes
 
   def referencedNodes: Set[GraphNode] = _referencedNodes
 
@@ -50,10 +48,11 @@ trait GraphNode {
 
   def mark: Int
 
-  override def toString =
+  override def toString: String =
     traverseGraph(noGraphNodes -> Seq.empty)._2.head
 
-  def reachableNodes() = traverseGraph(noGraphNodes -> Seq.empty)._1
+  def reachableNodes(): Set[GraphNode] =
+    traverseGraph(noGraphNodes -> Seq.empty)._1
 
   protected def traverseGraph(
       accumulated: (Set[GraphNode], Seq[String])
@@ -61,11 +60,11 @@ trait GraphNode {
     val (alreadyVisited, prefixOfResult) = accumulated
     if (!alreadyVisited.contains(this)) {
       val (visited, texts) =
-        (((alreadyVisited + this) -> Seq
-          .empty[String]) /: referencedNodes.toSeq.sorted)(
-          (accumulated, graphNodeItem) =>
-            graphNodeItem.traverseGraph(accumulated)
-        )
+        referencedNodes.toSeq.sorted.foldLeft(
+          (alreadyVisited + this) -> Seq.empty[String]
+        ) { (accumulated, graphNodeItem) =>
+          graphNodeItem.traverseGraph(accumulated)
+        }
       visited ->
         (prefixOfResult :+ s"id: $id refers to: (${texts.mkString(",")}) and has a payload of $payload")
     } else alreadyVisited -> (prefixOfResult :+ s"id: $id ALREADY SEEN")
@@ -80,7 +79,7 @@ class OddGraphNode(@transient override val id: OddGraphNode#Id)
 
   override def checkInvariant(): Unit = {
     assert(!mark.isEven)
-    assert(referencedNodes forall (_.mark.isEven))
+    assert(referencedNodes.forall(_.mark.isEven))
   }
 
   override def mark: Int = id.toInt
@@ -94,69 +93,88 @@ class EvenGraphNode(@transient override val id: EvenGraphNode#Id)
 
   override def checkInvariant(): Unit = {
     assert(mark.isEven)
-    assert(referencedNodes forall (!_.mark.isEven))
+    assert(referencedNodes.forall(!_.mark.isEven))
   }
 
   override def mark: Int = id
 }
 
-class ItemStateStorageSpec
-    extends AnyFlatSpec
-    with Matchers
-    with Checkers
-    with SharedGenerators {
+object ItemStateStorageSpec {
+  case class RoundtripTestCase(
+      markMap: Map[Int, Set[Int]],
+      marksNotToBeRoundtripped: Set[Int]
+  )
+}
+
+class ItemStateStorageSpec {
+  import ItemStateStorage.SnapshotBlob
+  import ItemStateStorageSpec._
   import MarkSyntax._
-  import com.sageserpent.plutonium.efficient.ItemStateStorage.SnapshotBlob
 
-  val oddGraphNodeClazz = classOf[OddGraphNode]
+  private val oddGraphNodeClazz  = classOf[OddGraphNode]
+  private val evenGraphNodeClazz = classOf[EvenGraphNode]
 
-  val evenGraphNodeClazz = classOf[EvenGraphNode]
-  val markMapGenerator: Gen[Map[Int, Set[Int]]] = for {
-    maximumMark <- Gen.chooseNum(1, 50)
-    markMap <- Gen.nonEmptyListOf(markMapletGenerator(maximumMark)) map (_.toMap
-      .withDefaultValue(Set.empty))
-  } yield markMap
-  var count = 0
-
-  def markMapletGenerator(maximumMark: Int) =
+  private def markMapletTrials(maximumMark: Int): Trials[(Int, Set[Int])] =
     for {
-      mark <- Gen.chooseNum(0, maximumMark)
-      neighbourOffset = (1 + mark) % 2
-      neighbours <- Gen.containerOf[Set, Int](
-        Gen.chooseNum(
-          0,
-          0 max (maximumMark / 2 - 1)
-        ) map (2 * _ + neighbourOffset)
-      )
+      mark <- api.integers(0, maximumMark)
+      neighbourOffset    = (1 + mark) % 2
+      possibleNeighbours = (neighbourOffset to maximumMark by 2).toVector
+      neighbours <- api.choose(possibleNeighbours).sets
     } yield mark -> neighbours
 
-  def buildGraphFrom(markMap: Map[Int, Set[Int]]): Seq[GraphNode] = {
+  private val markMapTrials: Trials[Map[Int, Set[Int]]] = for {
+    maximumMark <- api.integers(1, 50)
+    markMaplets <- markMapletTrials(maximumMark).nonEmptyLists
+  } yield markMaplets.toMap.withDefaultValue(Set.empty)
+
+  private val testCaseTrials: Trials[RoundtripTestCase] = for {
+    markMap <- markMapTrials
+    allMarks = (markMap.keys ++ markMap.values.flatten).toSet
+    terminalMarks =
+      allMarks.filter(mark => markMap(mark).isEmpty).toVector.sorted
+    marksNotToBeRoundtripped <-
+      if (terminalMarks.isEmpty) api.only(Set.empty[Int])
+      else
+        for {
+          sampleSize <- api.integers(0, terminalMarks.size - 1)
+          shuffled   <- api.shuffles(terminalMarks)
+        } yield shuffled.take(sampleSize).toSet
+  } yield RoundtripTestCase(markMap, marksNotToBeRoundtripped)
+
+  private def buildGraphFrom(markMap: Map[Int, Set[Int]]): Seq[GraphNode] = {
     val allMarks = (markMap.keys ++ markMap.values.flatten).toSet
-    val nodes = allMarks map (mark =>
-      mark -> (if (mark.isEven) new EvenGraphNode(mark)
-               else new OddGraphNode(mark.toString))
-    ) toMap
+    val nodes = allMarks
+      .map(mark =>
+        mark -> (if (mark.isEven) new EvenGraphNode(mark)
+                 else new OddGraphNode(mark.toString))
+      )
+      .toMap
 
     for ((mark, referencedMarks) <- markMap) {
-      nodes(mark).referencedNodes ++= referencedMarks map (nodes(_))
+      nodes(mark).referencedNodes ++= referencedMarks.map(nodes)
     }
 
     nodes.values.toSeq
   }
 
-  object itemStateStorage extends ItemStateStorage {
+  private def specificationFor(node: GraphNode): UniqueItemSpecification =
+    node.id match {
+      case oddId: String =>
+        UniqueItemSpecification(oddId, oddGraphNodeClazz)
+      case evenId: Int =>
+        UniqueItemSpecification(evenId, evenGraphNodeClazz)
+      case unexpected =>
+        throw new IllegalArgumentException(s"Unexpected node id: $unexpected")
+    }
+
+  private object itemStateStorage extends ItemStateStorage {
     override protected type ItemSuperType = GraphNode
     override protected val clazzOfItemSuperType: Class[ItemSuperType] =
       classOf[ItemSuperType]
 
     override protected def uniqueItemSpecification(
         item: ItemSuperType
-    ): UniqueItemSpecification = item.id match {
-      case oddId: String =>
-        UniqueItemSpecification(oddId, oddGraphNodeClazz)
-      case eventId: Int =>
-        UniqueItemSpecification(eventId, evenGraphNodeClazz)
-    }
+    ): UniqueItemSpecification = specificationFor(item)
 
     override protected def lifecycleUUID(item: ItemSuperType): UUID =
       item.lifecycleUUID
@@ -170,139 +188,141 @@ class ItemStateStorageSpec
       ???
   }
 
-  "An item" should "be capable of being roundtripped by reconstituting its snapshot" in check(
-    Prop.forAllNoShrink(markMapGenerator, seedGenerator) { (markMap, seed) =>
-      val graphNodes: Seq[GraphNode] = buildGraphFrom(markMap).sorted
+  @TestFactory
+  def anItemShouldBeCapableOfBeingRoundtrippedByReconstitutingItsSnapshot()
+      : DynamicTests =
+    testCaseTrials.withLimit(200).dynamicTests {
+      case RoundtripTestCase(markMap, marksNotToBeRoundtripped) =>
+        val graphNodes: Seq[GraphNode] = buildGraphFrom(markMap).sorted
 
-      count += 1
-
-      val randomBehaviour = new Random(seed)
-
-      val terminalGraphNodes = graphNodes.filter(_.referencedNodes.isEmpty)
-
-      val sampleSize =
-        if (terminalGraphNodes.nonEmpty)
-          randomBehaviour.nextInt(
-            terminalGraphNodes.size
+        val (nodesThatAreNotToBeRoundtripped, nodesThatAreToBeRoundtripped) =
+          graphNodes.partition(node =>
+            marksNotToBeRoundtripped.contains(node.mark)
           )
-        else 0
 
-      val nodesThatAreNotToBeRoundtripped = randomBehaviour
-        .chooseSeveralOf(terminalGraphNodes, sampleSize)
-        .toSet
+        val snapshotBlobs: Map[UniqueItemSpecification, SnapshotBlob] =
+          nodesThatAreToBeRoundtripped
+            .map(node =>
+              specificationFor(node) -> itemStateStorage.snapshotFor(node)
+            )
+            .toMap
 
-      val nodesThatAreToBeRoundtripped =
-        graphNodes filterNot nodesThatAreNotToBeRoundtripped.contains
+        val stubTimeslice = new BlobStorage.Timeslice[SnapshotBlob] {
+          override def uniqueItemQueriesFor[Item](
+              clazz: Class[Item]
+          ): LazyList[UniqueItemSpecification] =
+            snapshotBlobs.keys.to(LazyList)
 
-      val snapshotBlobs: Map[UniqueItemSpecification, SnapshotBlob] =
-        nodesThatAreToBeRoundtripped map (node =>
-          (node.id match {
-            case oddId: String =>
-              UniqueItemSpecification(oddId, oddGraphNodeClazz)
-            case eventId: Int =>
-              UniqueItemSpecification(eventId, evenGraphNodeClazz)
-          }) -> itemStateStorage
-            .snapshotFor(node)
-        ) toMap
-
-      val stubTimeslice = new BlobStorage.Timeslice[SnapshotBlob] {
-        override def uniqueItemQueriesFor[Item](
-            clazz: Class[Item]
-        ): LazyList[UniqueItemSpecification] =
-          snapshotBlobs.keys.to(LazyList)
-
-        override def uniqueItemQueriesFor[Item](
-            uniqueItemSpecification: UniqueItemSpecification
-        ): LazyList[UniqueItemSpecification] =
-          snapshotBlobs.keys
-            .filter(_.id == uniqueItemSpecification.id)
-            .to(LazyList)
-
-        override def snapshotBlobFor(
-            uniqueItemSpecification: UniqueItemSpecification
-        ): Option[SnapshotBlob] =
-          snapshotBlobs.get(uniqueItemSpecification)
-      }
-
-      val reconstitutionContext =
-        new itemStateStorage.ReconstitutionContext() {
-          override val blobStorageTimeslice = stubTimeslice
-
-          // The following implementation is also the epitome of hokeyness. Can
-          // there be more than epitome?
-          val idToFallbackItemMap = nodesThatAreNotToBeRoundtripped map (item =>
-            (item.id: Any) -> item
-          ) toMap
-
-          override protected def fallbackItemFor[Item](
+          override def uniqueItemQueriesFor[Item](
               uniqueItemSpecification: UniqueItemSpecification
-          ): Item =
-            idToFallbackItemMap(uniqueItemSpecification.id).asInstanceOf[Item]
+          ): LazyList[UniqueItemSpecification] =
+            snapshotBlobs.keys
+              .filter(_.id == uniqueItemSpecification.id)
+              .to(LazyList)
 
-          override protected def fallbackAnnihilatedItemFor[Item](
-              uniqueItemSpecification: UniqueItemSpecification,
-              lifecycleUUID: UUID
-          ): Item =
-            idToFallbackItemMap(uniqueItemSpecification.id).asInstanceOf[Item]
+          override def snapshotBlobFor(
+              uniqueItemSpecification: UniqueItemSpecification
+          ): Option[SnapshotBlob] =
+            snapshotBlobs.get(uniqueItemSpecification)
+        }
 
-          // The following implementation is the epitome of hokeyness. Well,
-          // it's just test code... Hmmm.
-          override protected def createItemFor[Item](
-              uniqueItemSpecification: UniqueItemSpecification,
-              lifecycleUUID: UUID,
-              itemStateUpdateKey: Option[ItemStateUpdateKey]
-          ): Item = {
-            val item = uniqueItemSpecification match {
-              case UniqueItemSpecification(id: OddGraphNode#Id, itemClazz)
-                  if itemClazz == oddGraphNodeClazz =>
-                new OddGraphNode(id)
-              case UniqueItemSpecification(id: EvenGraphNode#Id, itemClazz)
-                  if itemClazz == evenGraphNodeClazz =>
-                new EvenGraphNode(id)
+        val reconstitutionContext =
+          new itemStateStorage.ReconstitutionContext() {
+            override val blobStorageTimeslice: BlobStorage.Timeslice[
+              SnapshotBlob
+            ] = stubTimeslice
+
+            private val idToFallbackItemMap: Map[Any, GraphNode] =
+              nodesThatAreNotToBeRoundtripped
+                .map(item => (item.id: Any) -> item)
+                .toMap
+
+            override protected def fallbackItemFor[Item](
+                uniqueItemSpecification: UniqueItemSpecification
+            ): Item =
+              idToFallbackItemMap(uniqueItemSpecification.id)
+                .asInstanceOf[Item]
+
+            override protected def fallbackAnnihilatedItemFor[Item](
+                uniqueItemSpecification: UniqueItemSpecification,
+                lifecycleUUID: UUID
+            ): Item =
+              idToFallbackItemMap(uniqueItemSpecification.id)
+                .asInstanceOf[Item]
+
+            override protected def createItemFor[Item](
+                uniqueItemSpecification: UniqueItemSpecification,
+                lifecycleUUID: UUID,
+                itemStateUpdateKey: Option[ItemStateUpdateKey]
+            ): Item = {
+              val item: GraphNode = uniqueItemSpecification match {
+                case UniqueItemSpecification(id: String, itemClazz)
+                    if itemClazz == oddGraphNodeClazz =>
+                  new OddGraphNode(id)
+                case UniqueItemSpecification(id: Int, itemClazz)
+                    if itemClazz == evenGraphNodeClazz =>
+                  new EvenGraphNode(id)
+                case unexpected =>
+                  throw new IllegalArgumentException(
+                    s"Unexpected item specification: $unexpected"
+                  )
+              }
+
+              item.lifecycleUUID = lifecycleUUID
+              item.itemStateUpdateKey = itemStateUpdateKey
+
+              item.asInstanceOf[Item]
             }
+          }
 
-            item.lifecycleUUID = lifecycleUUID
+        val individuallyReconstitutedGraphNodes = graphNodes
+          .map(node =>
+            node.id match {
+              case oddId: String =>
+                reconstitutionContext.itemFor[OddGraphNode](
+                  UniqueItemSpecification(oddId, oddGraphNodeClazz)
+                )
+              case evenId: Int =>
+                reconstitutionContext.itemFor[EvenGraphNode](
+                  UniqueItemSpecification(evenId, evenGraphNodeClazz)
+                )
+              case unexpected =>
+                throw new IllegalArgumentException(
+                  s"Unexpected node id: $unexpected"
+                )
+            }
+          )
+          .toList
 
-            item.itemStateUpdateKey = itemStateUpdateKey
+        withClue(
+          s"Expected ${graphNodes.size} reconstituted nodes, got ${individuallyReconstitutedGraphNodes.size}."
+        ) {
+          assert(individuallyReconstitutedGraphNodes.size == graphNodes.size)
+        }
 
-            item.asInstanceOf[Item]
+        for (
+          (original, reconstituted) <-
+            graphNodes zip individuallyReconstitutedGraphNodes
+        ) {
+          withClue(
+            s"Reconstituted node: $reconstituted should have the same structure as original node: $original."
+          ) {
+            assert(original.toString == reconstituted.toString)
           }
         }
 
-      val individuallyReconstitutedGraphNodes = graphNodes
-        .map(_.id match {
-          case oddId: String =>
-            reconstitutionContext.itemFor[OddGraphNode](
-              UniqueItemSpecification(oddId, oddGraphNodeClazz)
-            )
-          case evenId: Int =>
-            reconstitutionContext.itemFor[EvenGraphNode](
-              UniqueItemSpecification(evenId, evenGraphNodeClazz)
-            )
-        })
-        .toList
+        val nodesReachableFromReconstitutedNodesGroupedById =
+          individuallyReconstitutedGraphNodes
+            .flatMap(_.reachableNodes())
+            .groupBy(_.id)
 
-      val noNodesAreGainedOrLost =
-        (individuallyReconstitutedGraphNodes.size == graphNodes.size) :| s"Expected to have: ${graphNodes.size} reconstituted nodes, but got: ${individuallyReconstitutedGraphNodes.size}."
-
-      val nodesHaveTheSameStructure =
-        Prop.all(graphNodes zip individuallyReconstitutedGraphNodes map {
-          case (original, reconstituted) =>
-            (original.toString == reconstituted.toString) :| s"Reconstituted node: $reconstituted should have the same structure as original node: $original."
-        }: _*)
-
-      val nodesReachableFromReconstitutedNodesGroupedById =
-        individuallyReconstitutedGraphNodes flatMap (_.reachableNodes()) groupBy (_.id)
-
-      val nodesShareIdentityAcrossDistinctReconstitutionCalls =
-        Prop.all((nodesReachableFromReconstitutedNodesGroupedById map {
-          case (id, nodes) =>
-            (1 == nodes.distinct.size) :| s"All of: $nodes for id: $id should reference the same node instance - hash codes are: ${nodes map (_.hashCode())}."
-        }).toSeq: _*)
-
-      noNodesAreGainedOrLost && nodesHaveTheSameStructure && nodesShareIdentityAcrossDistinctReconstitutionCalls
-    },
-    MinSuccessful(200),
-    SizeRange(200)
-  )
+        for ((id, nodes) <- nodesReachableFromReconstitutedNodesGroupedById) {
+          withClue(
+            s"All of: $nodes for id: $id should reference the same node instance - hash codes are: ${nodes
+                .map(_.hashCode())}."
+          ) {
+            assert(1 == nodes.distinct.size)
+          }
+        }
+    }
 }

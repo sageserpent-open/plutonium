@@ -1,780 +1,660 @@
 package com.sageserpent.plutonium
 
-
-import scala.util.Using
-import com.sageserpent.americium.utilities.randomEnrichment._
+import com.sageserpent.americium.Trials
+import com.sageserpent.americium.Trials.api
+import com.sageserpent.americium.junit5.{DynamicTests, Syntax}
+import com.sageserpent.plutonium.utilities.ExpectyFlavouredAssert.{
+  assert,
+  withClue
+}
 import com.sageserpent.plutonium.utilities.{Finite, PositiveInfinity, Unbounded}
-import org.scalacheck.Prop.propBoolean
-import org.scalacheck.{Gen, Prop}
-import org.scalatest.flatspec.AnyFlatSpec
-import org.scalatest.matchers.should.Matchers
-import org.scalatestplus.scalacheck.Checkers
+import org.junit.jupiter.api.TestFactory
 
 import java.time.Instant
-import scala.language.postfixOps
-import scala.util.Random
+import scala.util.Using
 
-trait ExperimentalWorldBehaviours
-    extends AnyFlatSpec
-    with Matchers
-    with Checkers
-    with WorldSpecSupport { this: WorldResource =>
-  def experimentalWorldBehaviour = {
-    def scopeAndExperimentalWorldFor(
-        baseWorld: World,
-        forkWhen: Unbounded[Instant],
-        forkAsOf: Instant,
-        seed: Long
-    )(implicit manager: Using.Manager): (Scope, World) = {
-      val random = new Random(seed)
+object ExperimentalWorldBehaviours {
+  sealed trait ForkPlan
+  case object DirectFork extends ForkPlan
+  case class IntermediateFork(
+      whenOffsetSeconds: Long,
+      asOfOffsetSeconds: Long
+  ) extends ForkPlan
 
-      if (random.nextBoolean()) {
+  case class ChunkedHistory(
+      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+      chunks: Vector[Vector[((Unbounded[Instant], Event), Int)]]
+  ) {
+    def allEventIds: Vector[Int] = chunks.flatMap(_.map(_._2))
+
+    def annulmentsGalore: List[Vector[(Option[(Unbounded[Instant], Event)], Int)]] =
+      List(allEventIds.map(None -> _))
+  }
+
+  case class ReflectScopeTestCase(
+      history: ChunkedHistory,
+      asOfs: List[Instant],
+      forkAsOf: Instant,
+      forkWhen: Unbounded[Instant],
+      forkPlan: ForkPlan
+  )
+
+  case class ContainedQueryTestCase(
+      history: ChunkedHistory,
+      asOfs: List[Instant],
+      forkAsOf: Instant,
+      forkWhen: Unbounded[Instant],
+      queryAsOfNoLaterThanFork: Instant,
+      queryWhen: Unbounded[Instant],
+      forkPlan: ForkPlan
+  )
+
+  case class BaseWorldRevisedTestCase(
+      baseHistory: ChunkedHistory,
+      followingHistory: ChunkedHistory,
+      baseAsOfs: List[Instant],
+      annulmentAsOfs: List[Instant],
+      rewritingAsOfs: List[Instant],
+      forkAsOf: Instant,
+      forkWhen: Unbounded[Instant],
+      queryAsOf: Instant,
+      queryWhen: Unbounded[Instant],
+      forkPlan: ForkPlan
+  )
+
+  case class BeyondForkWhenTestCase(
+      history: ChunkedHistory,
+      asOfs: List[Instant],
+      forkAsOf: Instant,
+      forkWhen: Unbounded[Instant],
+      queryAsOfNoLaterThanFork: Instant,
+      queryWhenAfterFork: Unbounded[Instant],
+      forkPlan: ForkPlan
+  )
+
+  case class IndependentWorldTestCase(
+      baseHistory: ChunkedHistory,
+      followingHistory: ChunkedHistory,
+      baseAsOfs: List[Instant],
+      annulmentAsOfs: List[Instant],
+      rewritingAsOfs: List[Instant],
+      forkAsOf: Instant,
+      forkWhen: Unbounded[Instant],
+      queryWhen: Unbounded[Instant],
+      forkPlan: ForkPlan
+  )
+
+  case class ExperimentalWorldRevisedTestCase(
+      history: ChunkedHistory,
+      baseAsOfs: List[Instant],
+      annulmentAsOfs: List[Instant],
+      forkAsOf: Instant,
+      forkWhen: Unbounded[Instant],
+      queryWhen: Unbounded[Instant],
+      forkPlan: ForkPlan
+  )
+
+  private def safePlusSeconds(instant: Instant, offsetSeconds: Long): Instant = {
+    val maxAllowedOffset = Instant.MAX.getEpochSecond - instant.getEpochSecond
+    instant.plusSeconds(offsetSeconds min maxAllowedOffset)
+  }
+}
+
+trait ExperimentalWorldBehaviours extends WorldBehavioursSupport {
+  this: WorldResource =>
+
+  import ExperimentalWorldBehaviours._
+
+  private val forkPlanTrials: Trials[ForkPlan] = api.alternate(
+    api.only(DirectFork),
+    for {
+      whenOffsetSeconds <- api.longs(0L, 999999L)
+      asOfOffsetSeconds <- api.longs(0L, 999999L)
+    } yield IntermediateFork(whenOffsetSeconds, asOfOffsetSeconds)
+  )
+
+  private val chunkedHistoryTrials: Trials[ChunkedHistory] = for {
+    recordingsGroupedById <- recordingsGroupedByIdTrials(
+      forbidAnnihilations = false
+    )
+    shuffled <- shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
+      recordingsGroupedById
+    )
+    chunks <- api
+      .splitsIntoNonEmptyPieces(shuffled.zipWithIndex)
+      .map(_.map(_.toVector).toVector)
+  } yield ChunkedHistory(recordingsGroupedById, chunks)
+
+  private def asOfOrBoundaryTrials(asOfs: Seq[Instant]): Trials[Instant] =
+    if (asOfs.isEmpty) instantTrials
+    else
+      api.alternateWithWeights(
+        1 -> api.choose(asOfs),
+        3 -> instantTrials
+      )
+
+  private def orderedAsOfPairTrials(
+      asOfs: Seq[Instant]
+  ): Trials[(Instant, Instant)] =
+    for {
+      a <- asOfOrBoundaryTrials(asOfs)
+      b <- asOfOrBoundaryTrials(asOfs)
+    } yield if (a.isBefore(b)) a -> b else b -> a
+
+  private val orderedUnboundedPairTrials
+      : Trials[(Unbounded[Instant], Unbounded[Instant])] =
+    for {
+      a <- unboundedInstantTrials
+      b <- unboundedInstantTrials
+    } yield if (a <= b) a -> b else b -> a
+
+  private val strictlyOrderedUnboundedPairTrials
+      : Trials[(Unbounded[Instant], Unbounded[Instant])] =
+    for {
+      a <- unboundedInstantTrials
+      b <- unboundedInstantTrials
+      if a != b
+    } yield if (a < b) a -> b else b -> a
+
+  private def scopeAndExperimentalWorldFor(
+      baseWorld: World,
+      forkWhen: Unbounded[Instant],
+      forkAsOf: Instant,
+      forkPlan: ForkPlan
+  )(implicit manager: Using.Manager): (Scope, World) =
+    forkPlan match {
+      case DirectFork =>
         val scopeToDefineFork = baseWorld.scopeFor(forkWhen, forkAsOf)
         scopeToDefineFork -> manager(
           baseWorld.forkExperimentalWorld(scopeToDefineFork)
         )
-      } else {
-        val scopeToDefineIntermediateFork = baseWorld.scopeFor(
-          forkWhen match {
-            case Finite(when) =>
-              Finite(
-                when.plusSeconds(
-                  random.chooseAnyNumberFromZeroToOneLessThan(1000000L)
-                )
-              )
-            case _ => forkWhen
-          },
-          forkAsOf.plusSeconds(
-            random.chooseAnyNumberFromZeroToOneLessThan(1000000L)
-          )
-        )
 
+      case IntermediateFork(whenOffsetSeconds, asOfOffsetSeconds) =>
+        val intermediateWhen = forkWhen match {
+          case Finite(when) =>
+            Finite(safePlusSeconds(when, whenOffsetSeconds))
+          case unbounded => unbounded
+        }
+        val scopeToDefineIntermediateFork = baseWorld.scopeFor(
+          intermediateWhen,
+          safePlusSeconds(forkAsOf, asOfOffsetSeconds)
+        )
         val intermediateExperimentalWorld = manager(
           baseWorld.forkExperimentalWorld(scopeToDefineIntermediateFork)
         )
-        val scopeToDefineFork = intermediateExperimentalWorld.scopeFor(
-          forkWhen,
-          forkAsOf
-        )
+        val scopeToDefineFork =
+          intermediateExperimentalWorld.scopeFor(forkWhen, forkAsOf)
         val experimentalWorld = manager(
           intermediateExperimentalWorld
             .forkExperimentalWorld(scopeToDefineFork)
         )
         scopeToDefineFork -> experimentalWorld
+    }
+
+  private def verifyRecordingsAtScope(
+      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+      scope: Scope,
+      queryWhen: Unbounded[Instant]
+  ): Unit = {
+    for (
+      RecordingsNoLaterThan(
+        historyId,
+        historiesFrom,
+        pertinentRecordings,
+        _,
+        _
+      ) <- recordingsGroupedById.flatMap(_.thePartNoLaterThan(queryWhen))
+    ) {
+      val histories = historiesFrom(scope)
+      withClue(s"For existing id: $historyId at queryWhen: $queryWhen") {
+        assert(histories.size == 1)
+        assert(histories.head.datums == pertinentRecordings.map(_._1))
       }
     }
 
-    it should "reflect the scope used to define it" in {
-      val testCaseGenerator = for {
-        forkAsOf <- instantGenerator
-        forkWhen <- unboundedInstantGenerator
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        seed <- seedGenerator
-        random = new Random(seed)
-        bigShuffledHistoryOverLotsOfThings = random
-          .splitIntoNonEmptyPieces(
-            shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-              random,
-              recordingsGroupedById
-            ).zipWithIndex
-          )
-          .toVector
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-      } yield (
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        forkAsOf,
-        forkWhen,
-        seed
-      )
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              bigShuffledHistoryOverLotsOfThings,
-              asOfs,
-              forkAsOf,
-              forkWhen,
-              seed
-            ) =>
-          Using.resource(makeWorld()) { baseWorld =>
-            Using.Manager { manager =>
-              recordEventsInWorld(
-                liftRecordings(bigShuffledHistoryOverLotsOfThings),
-                asOfs,
-                baseWorld
-              )
-
-              val (scopeToDefineFork, experimentalWorld) =
-                scopeAndExperimentalWorldFor(
-                  baseWorld,
-                  forkWhen,
-                  forkAsOf,
-                  seed
-                )(manager)
-
-              val filteredRevisionsFromBaseWorld =
-                baseWorld.revisionAsOfs.takeWhile(revisionAsOf =>
-                  !forkAsOf.isBefore(revisionAsOf)
-                )
-
-              val experimentalWorldRevisionAsOfsEvaluatedEarlyWhileRedisConnectionIsOpen =
-                experimentalWorld.revisionAsOfs
-
-              (scopeToDefineFork.nextRevision == experimentalWorld.nextRevision) :| s"Expected 'experimentalWorld.nextRevision' to be: ${scopeToDefineFork.nextRevision}, but it was: ${experimentalWorld.nextRevision}." &&
-              (filteredRevisionsFromBaseWorld sameElements experimentalWorldRevisionAsOfsEvaluatedEarlyWhileRedisConnectionIsOpen) :| s"Expected 'experimentalWorld.revisionAsOfs' to be: '$filteredRevisionsFromBaseWorld', but they were: '${experimentalWorldRevisionAsOfsEvaluatedEarlyWhileRedisConnectionIsOpen}'."
-            }.get
-          }
-      })
+    for (
+      NonExistentRecordings(historyId, historiesFrom, _) <-
+        recordingsGroupedById.flatMap(_.doesNotExistAt(queryWhen))
+    ) {
+      withClue(s"For non-existent id: $historyId at queryWhen: $queryWhen") {
+        assert(historiesFrom(scope).isEmpty)
+      }
     }
+  }
 
-    it should "respond to scope queries in the same way as its base world as long as the scope for querying is contained within the defining scope" in {
-      val testCaseGenerator = for {
-        forkAsOf <- instantGenerator
-        forkWhen <- unboundedInstantGenerator
-        queryAsOfNoLaterThanFork <- instantGenerator retryUntil (
-          queryAsOfNoLaterThanFork =>
-            !forkAsOf.isBefore(queryAsOfNoLaterThanFork)
+  private def verifyContainedScopeQuery(
+      testCase: ContainedQueryTestCase
+  ): Unit = {
+    val ContainedQueryTestCase(
+      history,
+      asOfs,
+      forkAsOf,
+      forkWhen,
+      queryAsOfNoLaterThanFork,
+      queryWhen,
+      forkPlan
+    ) = testCase
+
+    Using.resource(makeWorld()) { baseWorld =>
+      Using.Manager { implicit manager =>
+        recordEventsInWorld(liftRecordings(history.chunks), asOfs, baseWorld)
+
+        val (_, experimentalWorld) = scopeAndExperimentalWorldFor(
+          baseWorld,
+          forkWhen,
+          forkAsOf,
+          forkPlan
         )
-        queryWhenNoLaterThanFork <- unboundedInstantGenerator
-        if queryWhenNoLaterThanFork <= forkWhen
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        seed <- seedGenerator
-        random = new Random(seed)
-        bigShuffledHistoryOverLotsOfThings = random
-          .splitIntoNonEmptyPieces(
-            shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-              random,
-              recordingsGroupedById
-            ).zipWithIndex
+
+        val scopeFromBaseWorld =
+          baseWorld.scopeFor(queryWhen, queryAsOfNoLaterThanFork)
+        val scopeFromExperimentalWorld =
+          experimentalWorld.scopeFor(queryWhen, queryAsOfNoLaterThanFork)
+
+        val baseWorldHistory =
+          historyFrom(baseWorld, history.recordingsGroupedById)(
+            scopeFromBaseWorld
           )
-          .toVector
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        forkAsOf,
-        forkWhen,
-        queryAsOfNoLaterThanFork,
-        queryWhenNoLaterThanFork,
-        seed
-      )
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              recordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              asOfs,
-              forkAsOf,
-              forkWhen,
-              queryAsOfNoLaterThanFork,
-              queryWhenNoLaterThanFork,
-              seed
-            ) =>
-          Using.resource(makeWorld()) { baseWorld =>
-            Using.Manager { manager =>
-              recordEventsInWorld(
-                liftRecordings(bigShuffledHistoryOverLotsOfThings),
-                asOfs,
-                baseWorld
-              )
+        val experimentalWorldHistory =
+          historyFrom(experimentalWorld, history.recordingsGroupedById)(
+            scopeFromExperimentalWorld
+          )
 
-              val (_, experimentalWorld) = scopeAndExperimentalWorldFor(
+        assert(baseWorldHistory == experimentalWorldHistory)
+      }.get
+    }
+  }
+
+  @TestFactory
+  def anExperimentalWorldShouldReflectTheScopeUsedToDefineIt(): DynamicTests = {
+    val testCaseTrials: Trials[ReflectScopeTestCase] = for {
+      history  <- chunkedHistoryTrials
+      asOfs    <- instantTrials.listsOfSize(history.chunks.length).map(_.sorted)
+      forkAsOf <- asOfOrBoundaryTrials(asOfs)
+      forkWhen <- unboundedInstantTrials
+      forkPlan <- forkPlanTrials
+    } yield ReflectScopeTestCase(history, asOfs, forkAsOf, forkWhen, forkPlan)
+
+    testCaseTrials.withLimit(100).dynamicTests {
+      case ReflectScopeTestCase(history, asOfs, forkAsOf, forkWhen, forkPlan) =>
+        Using.resource(makeWorld()) { baseWorld =>
+          Using.Manager { implicit manager =>
+            recordEventsInWorld(
+              liftRecordings(history.chunks),
+              asOfs,
+              baseWorld
+            )
+
+            val (scopeToDefineFork, experimentalWorld) =
+              scopeAndExperimentalWorldFor(
                 baseWorld,
                 forkWhen,
                 forkAsOf,
-                seed
-              )(manager)
-
-              val scopeFromBaseWorld =
-                baseWorld.scopeFor(
-                  queryWhenNoLaterThanFork,
-                  queryAsOfNoLaterThanFork
-                )
-              val scopeFromExperimentalWorld =
-                experimentalWorld.scopeFor(
-                  queryWhenNoLaterThanFork,
-                  queryAsOfNoLaterThanFork
-                )
-
-              val baseWorldHistory =
-                historyFrom(baseWorld, recordingsGroupedById)(
-                  scopeFromBaseWorld
-                )
-              val experimentalWorldHistory =
-                historyFrom(experimentalWorld, recordingsGroupedById)(
-                  scopeFromExperimentalWorld
-                )
-
-              ((baseWorldHistory.length == experimentalWorldHistory.length) :| s"${baseWorldHistory.length} == experimentalWorldHistory.length") && Prop
-                .all(baseWorldHistory zip experimentalWorldHistory map {
-                  case (baseWorldCase, experimentalWorldCase) =>
-                    (baseWorldCase === experimentalWorldCase) :| s"${baseWorldCase} === experimentalWorldCase"
-                }: _*)
-            }.get
-          }
-      })
-    }
-
-    it should "respond to scope queries in the same way as its base world as long as the scope for querying is contained within the defining scope, as long as the defining scope's when as at positive infinity" in {
-      val testCaseGenerator = for {
-        forkAsOf                 <- instantGenerator
-        queryAsOfNoLaterThanFork <- instantGenerator
-        if !forkAsOf.isBefore(queryAsOfNoLaterThanFork)
-        queryWhen <- unboundedInstantGenerator
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        seed <- seedGenerator
-        random = new Random(seed)
-        bigShuffledHistoryOverLotsOfThings = random
-          .splitIntoNonEmptyPieces(
-            shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-              random,
-              recordingsGroupedById
-            ).zipWithIndex
-          )
-          .toVector
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        forkAsOf,
-        queryAsOfNoLaterThanFork,
-        queryWhen,
-        seed
-      )
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              recordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              asOfs,
-              forkAsOf,
-              queryAsOfNoLaterThanFork,
-              queryWhen,
-              seed
-            ) =>
-          Using.resource(makeWorld()) { baseWorld =>
-            Using.Manager { manager =>
-              recordEventsInWorld(
-                liftRecordings(bigShuffledHistoryOverLotsOfThings),
-                asOfs,
-                baseWorld
+                forkPlan
               )
 
-              val (_, experimentalWorld) = scopeAndExperimentalWorldFor(
-                baseWorld,
-                PositiveInfinity,
-                forkAsOf,
-                seed
-              )(manager)
+            val filteredRevisionsFromBaseWorld =
+              baseWorld.revisionAsOfs.takeWhile(revisionAsOf =>
+                !forkAsOf.isBefore(revisionAsOf)
+              )
 
-              val scopeFromBaseWorld =
-                baseWorld.scopeFor(queryWhen, queryAsOfNoLaterThanFork)
-              val scopeFromExperimentalWorld =
-                experimentalWorld.scopeFor(
-                  queryWhen,
-                  queryAsOfNoLaterThanFork
-                )
-
-              val baseWorldHistory =
-                historyFrom(baseWorld, recordingsGroupedById)(
-                  scopeFromBaseWorld
-                )
-              val experimentalWorldHistory =
-                historyFrom(experimentalWorld, recordingsGroupedById)(
-                  scopeFromExperimentalWorld
-                )
-
-              ((baseWorldHistory.length == experimentalWorldHistory.length) :| s"${baseWorldHistory.length} == experimentalWorldHistory.length") && Prop
-                .all(baseWorldHistory zip experimentalWorldHistory map {
-                  case (baseWorldCase, experimentalWorldCase) =>
-                    (baseWorldCase === experimentalWorldCase) :| s"${baseWorldCase} === experimentalWorldCase"
-                }: _*)
-            }.get
-          }
-      })
+            assert(
+              scopeToDefineFork.nextRevision == experimentalWorld.nextRevision
+            )
+            assert(
+              filteredRevisionsFromBaseWorld.toList == experimentalWorld.revisionAsOfs.toList
+            )
+          }.get
+        }
     }
+  }
 
-    it should "be unaffected by subsequent revisions of its base world" in {
-      val testCaseGenerator = for {
-        forkAsOf  <- instantGenerator
-        forkWhen  <- unboundedInstantGenerator
-        queryAsOf <- instantGenerator
-        queryWhen <- unboundedInstantGenerator
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        followingRecordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        seed <- seedGenerator
-        random = new Random(seed)
-        bigShuffledHistoryOverLotsOfThings = random
-          .splitIntoNonEmptyPieces(
-            shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-              random,
-              recordingsGroupedById
-            ).zipWithIndex
-          )
-          .toVector
-        allEventIds = bigShuffledHistoryOverLotsOfThings flatMap (_ map (_._2))
-        annulmentsGalore = List(
-          allEventIds map ((None: Option[(Unbounded[Instant], Event)]) -> _)
-        )
-        bigFollowingShuffledHistoryOverLotsOfThings = random
-          .splitIntoNonEmptyPieces(
-            shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-              random,
-              followingRecordingsGroupedById
-            ).zipWithIndex
-          )
-          .toVector
-        baseHistoryLength = bigShuffledHistoryOverLotsOfThings.length
-        annulmentsLength  = annulmentsGalore.length
-        rewritingHistoryLength =
-          bigFollowingShuffledHistoryOverLotsOfThings.length
-        asOfs <- Gen.listOfN(
-          baseHistoryLength + annulmentsLength + rewritingHistoryLength,
-          instantGenerator
-        ) map (_.sorted)
-        (baseAsOfs, followingAsOfs) = asOfs splitAt baseHistoryLength
-        (annulmentAsOfs, rewritingAsOfs) =
-          followingAsOfs splitAt annulmentsLength
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        annulmentsGalore,
-        bigFollowingShuffledHistoryOverLotsOfThings,
-        baseAsOfs,
-        annulmentAsOfs,
-        rewritingAsOfs,
-        forkAsOf,
-        forkWhen,
-        queryAsOf,
-        queryWhen,
-        seed
-      )
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              recordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              annulmentsGalore,
-              bigFollowingShuffledHistoryOverLotsOfThings,
+  @TestFactory
+  def anExperimentalWorldShouldMatchBaseWorldForQueriesWithinDefiningScope()
+      : DynamicTests = {
+    val testCaseTrials: Trials[ContainedQueryTestCase] = for {
+      history <- chunkedHistoryTrials
+      asOfs   <- instantTrials.listsOfSize(history.chunks.length).map(_.sorted)
+      (queryAsOfNoLaterThanFork, forkAsOf) <- orderedAsOfPairTrials(asOfs)
+      (queryWhenNoLaterThanFork, forkWhen) <- orderedUnboundedPairTrials
+      forkPlan                             <- forkPlanTrials
+    } yield ContainedQueryTestCase(
+      history,
+      asOfs,
+      forkAsOf,
+      forkWhen,
+      queryAsOfNoLaterThanFork,
+      queryWhenNoLaterThanFork,
+      forkPlan
+    )
+
+    testCaseTrials.withLimit(100).dynamicTests(verifyContainedScopeQuery)
+  }
+
+  @TestFactory
+  def anExperimentalWorldShouldMatchBaseWorldWhenDefiningScopeWhenIsPositiveInfinity()
+      : DynamicTests = {
+    val testCaseTrials: Trials[ContainedQueryTestCase] = for {
+      history <- chunkedHistoryTrials
+      asOfs   <- instantTrials.listsOfSize(history.chunks.length).map(_.sorted)
+      (queryAsOfNoLaterThanFork, forkAsOf) <- orderedAsOfPairTrials(asOfs)
+      queryWhen                            <- unboundedInstantTrials
+      forkPlan                             <- forkPlanTrials
+    } yield ContainedQueryTestCase(
+      history,
+      asOfs,
+      forkAsOf,
+      PositiveInfinity,
+      queryAsOfNoLaterThanFork,
+      queryWhen,
+      forkPlan
+    )
+
+    testCaseTrials.withLimit(100).dynamicTests(verifyContainedScopeQuery)
+  }
+
+  @TestFactory
+  def anExperimentalWorldShouldBeUnaffectedBySubsequentRevisionsOfItsBaseWorld()
+      : DynamicTests = {
+    val testCaseTrials: Trials[BaseWorldRevisedTestCase] = for {
+      baseHistory      <- chunkedHistoryTrials
+      followingHistory <- chunkedHistoryTrials
+      baseLength      = baseHistory.chunks.length
+      annulmentLength = baseHistory.annulmentsGalore.length
+      rewritingLength = followingHistory.chunks.length
+      allAsOfs <- instantTrials
+        .listsOfSize(baseLength + annulmentLength + rewritingLength)
+        .map(_.sorted)
+      (baseAsOfs, afterBaseAsOfs)      = allAsOfs.splitAt(baseLength)
+      (annulmentAsOfs, rewritingAsOfs) = afterBaseAsOfs.splitAt(annulmentLength)
+      forkAsOf  <- asOfOrBoundaryTrials(allAsOfs)
+      forkWhen  <- unboundedInstantTrials
+      queryAsOf <- asOfOrBoundaryTrials(allAsOfs)
+      queryWhen <- unboundedInstantTrials
+      forkPlan  <- forkPlanTrials
+    } yield BaseWorldRevisedTestCase(
+      baseHistory,
+      followingHistory,
+      baseAsOfs,
+      annulmentAsOfs,
+      rewritingAsOfs,
+      forkAsOf,
+      forkWhen,
+      queryAsOf,
+      queryWhen,
+      forkPlan
+    )
+
+    testCaseTrials.withLimit(100).dynamicTests {
+      case BaseWorldRevisedTestCase(
+            baseHistory,
+            followingHistory,
+            baseAsOfs,
+            annulmentAsOfs,
+            rewritingAsOfs,
+            forkAsOf,
+            forkWhen,
+            queryAsOf,
+            queryWhen,
+            forkPlan
+          ) =>
+        Using.resource(makeWorld()) { baseWorld =>
+          Using.Manager { implicit manager =>
+            recordEventsInWorld(
+              liftRecordings(baseHistory.chunks),
               baseAsOfs,
+              baseWorld
+            )
+
+            val (_, experimentalWorld) = scopeAndExperimentalWorldFor(
+              baseWorld,
+              forkWhen,
+              forkAsOf,
+              forkPlan
+            )
+
+            val historyBeforeBaseWorldRevised =
+              historyFrom(experimentalWorld, baseHistory.recordingsGroupedById)(
+                experimentalWorld.scopeFor(queryWhen, queryAsOf)
+              )
+
+            // Even if the first following `asOf` coincides with the last
+            // original `asOf`, the experimental world must remain unperturbed.
+            recordEventsInWorld(
+              baseHistory.annulmentsGalore,
               annulmentAsOfs,
+              baseWorld
+            )
+            recordEventsInWorld(
+              liftRecordings(followingHistory.chunks),
               rewritingAsOfs,
-              forkAsOf,
-              forkWhen,
-              queryAsOf,
-              queryWhen,
-              seed
-            ) =>
-          Using.resource(makeWorld()) { baseWorld =>
-            Using.Manager { manager =>
-              recordEventsInWorld(
-                liftRecordings(bigShuffledHistoryOverLotsOfThings),
-                baseAsOfs,
-                baseWorld
+              baseWorld
+            )
+
+            val historyAfterBaseWorldRevised =
+              historyFrom(experimentalWorld, baseHistory.recordingsGroupedById)(
+                experimentalWorld.scopeFor(queryWhen, queryAsOf)
               )
 
-              val (_, experimentalWorld) = scopeAndExperimentalWorldFor(
-                baseWorld,
-                forkWhen,
-                forkAsOf,
-                seed
-              )(manager)
-
-              val scopeFromExperimentalWorld =
-                experimentalWorld.scopeFor(queryWhen, queryAsOf)
-
-              val experimentalWorldHistory =
-                historyFrom(experimentalWorld, recordingsGroupedById)(
-                  scopeFromExperimentalWorld
-                )
-
-              // There is a subtlety here - the first of the following asOfs
-              // may line up with the last or the original asOfs
-              // - however the experimental world should still remain
-              // unperturbed.
-              recordEventsInWorld(annulmentsGalore, annulmentAsOfs, baseWorld)
-
-              recordEventsInWorld(
-                liftRecordings(bigFollowingShuffledHistoryOverLotsOfThings),
-                rewritingAsOfs,
-                baseWorld
-              )
-
-              val scopeFromExperimentalWorldAfterBaseWorldRevised =
-                experimentalWorld.scopeFor(queryWhen, queryAsOf)
-
-              val experimentalWorldHistoryAfterBaseWorldRevised =
-                historyFrom(experimentalWorld, recordingsGroupedById)(
-                  scopeFromExperimentalWorldAfterBaseWorldRevised
-                )
-
-              ((experimentalWorldHistory.length == experimentalWorldHistoryAfterBaseWorldRevised.length) :| s"${experimentalWorldHistory.length} == experimentalWorldHistoryAfterBaseWorldRevised.length") && Prop
-                .all(experimentalWorldHistory zip experimentalWorldHistoryAfterBaseWorldRevised map {
-                  case (
-                        experimentalWorldCase,
-                        experimentalWorldCaseAfterBaseWorldRevised
-                      ) =>
-                    (experimentalWorldCase === experimentalWorldCaseAfterBaseWorldRevised) :| s"${experimentalWorldCase} === experimentalWorldCaseAfterBaseWorldRevised"
-                }: _*)
-            }.get
-          }
-      })
+            assert(
+              historyBeforeBaseWorldRevised == historyAfterBaseWorldRevised
+            )
+          }.get
+        }
     }
+  }
 
-    it should "not yield any further history beyond the defining scope's when provided it has not been further revised" in {
-      val testCaseGenerator = for {
-        forkAsOf <- instantGenerator
-        forkWhen <- unboundedInstantGenerator
-        queryAsOfNoLaterThanFork <- instantGenerator retryUntil (
-          queryAsOfNoLaterThanFork =>
-            !forkAsOf.isBefore(queryAsOfNoLaterThanFork)
-        )
-        queryWhenAfterFork <- unboundedInstantGenerator
-        if queryWhenAfterFork > forkWhen
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        seed <- seedGenerator
-        random = new Random(seed)
-        bigShuffledHistoryOverLotsOfThings = random
-          .splitIntoNonEmptyPieces(
-            shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-              random,
-              recordingsGroupedById
-            ).zipWithIndex
-          )
-          .toVector
-        asOfs <- Gen.listOfN(
-          bigShuffledHistoryOverLotsOfThings.length,
-          instantGenerator
-        ) map (_.sorted)
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        asOfs,
-        forkAsOf,
-        forkWhen,
-        queryAsOfNoLaterThanFork,
-        queryWhenAfterFork,
-        seed
-      )
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              recordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
+  @TestFactory
+  def anExperimentalWorldShouldNotYieldFurtherHistoryBeyondDefiningScopeWhen()
+      : DynamicTests = {
+    val testCaseTrials: Trials[BeyondForkWhenTestCase] = for {
+      history <- chunkedHistoryTrials
+      asOfs   <- instantTrials.listsOfSize(history.chunks.length).map(_.sorted)
+      (queryAsOfNoLaterThanFork, forkAsOf) <- orderedAsOfPairTrials(asOfs)
+      (forkWhen, queryWhenAfterFork)       <- strictlyOrderedUnboundedPairTrials
+      forkPlan                             <- forkPlanTrials
+    } yield BeyondForkWhenTestCase(
+      history,
+      asOfs,
+      forkAsOf,
+      forkWhen,
+      queryAsOfNoLaterThanFork,
+      queryWhenAfterFork,
+      forkPlan
+    )
+
+    testCaseTrials.withLimit(100).dynamicTests {
+      case BeyondForkWhenTestCase(
+            history,
+            asOfs,
+            forkAsOf,
+            forkWhen,
+            queryAsOfNoLaterThanFork,
+            queryWhenAfterFork,
+            forkPlan
+          ) =>
+        Using.resource(makeWorld()) { baseWorld =>
+          Using.Manager { implicit manager =>
+            recordEventsInWorld(
+              liftRecordings(history.chunks),
               asOfs,
-              forkAsOf,
+              baseWorld
+            )
+
+            val (_, experimentalWorld) = scopeAndExperimentalWorldFor(
+              baseWorld,
               forkWhen,
-              queryAsOfNoLaterThanFork,
-              queryWhenAfterFork,
-              seed
-            ) =>
-          Using.resource(makeWorld()) { baseWorld =>
-            Using.Manager { manager =>
-              recordEventsInWorld(
-                liftRecordings(bigShuffledHistoryOverLotsOfThings),
-                asOfs,
-                baseWorld
-              )
+              forkAsOf,
+              forkPlan
+            )
 
-              val (_, experimentalWorld) = scopeAndExperimentalWorldFor(
-                baseWorld,
-                forkWhen,
-                forkAsOf,
-                seed
-              )(manager)
-
-              val scopeFromExperimentalWorld =
+            val historyAtForkWhen =
+              historyFrom(experimentalWorld, history.recordingsGroupedById)(
                 experimentalWorld.scopeFor(forkWhen, queryAsOfNoLaterThanFork)
-
-              val experimentalWorldHistory =
-                historyFrom(experimentalWorld, recordingsGroupedById)(
-                  scopeFromExperimentalWorld
-                )
-
-              val scopeFromExperimentalWorldAfterForkWhen =
+              )
+            val historyAfterForkWhen =
+              historyFrom(experimentalWorld, history.recordingsGroupedById)(
                 experimentalWorld.scopeFor(
                   queryWhenAfterFork,
                   queryAsOfNoLaterThanFork
                 )
+              )
 
-              val experimentalWorldHistoryAfterForkWhen =
-                historyFrom(experimentalWorld, recordingsGroupedById)(
-                  scopeFromExperimentalWorldAfterForkWhen
-                )
-
-              ((experimentalWorldHistory.length == experimentalWorldHistoryAfterForkWhen.length) :| s"${experimentalWorldHistory.length} == experimentalWorldHistoryAfterForkWhen.length") && Prop
-                .all(experimentalWorldHistory zip experimentalWorldHistoryAfterForkWhen map {
-                  case (
-                        experimentalWorldCase,
-                        experimentalWorldCaseAfterBaseWorldRevised
-                      ) =>
-                    (experimentalWorldCase === experimentalWorldCaseAfterBaseWorldRevised) :| s"${experimentalWorldCase} === experimentalWorldCaseAfterBaseWorldRevised"
-                }: _*)
-            }.get
-          }
-      })
+            assert(historyAtForkWhen == historyAfterForkWhen)
+          }.get
+        }
     }
+  }
 
-    it should "be a world in its own right" in {
-      val testCaseGenerator = for {
-        forkAsOf  <- instantGenerator
-        forkWhen  <- unboundedInstantGenerator
-        queryWhen <- unboundedInstantGenerator
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        followingRecordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        seed <- seedGenerator
-        random = new Random(seed)
-        bigShuffledHistoryOverLotsOfThings = random
-          .splitIntoNonEmptyPieces(
-            shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-              random,
-              recordingsGroupedById
-            ).zipWithIndex
-          )
-          .toVector
-        allEventIds = bigShuffledHistoryOverLotsOfThings flatMap (_ map (_._2))
-        annulmentsGalore = List(
-          allEventIds map ((None: Option[(Unbounded[Instant], Event)]) -> _)
-        )
-        bigFollowingShuffledHistoryOverLotsOfThings = random
-          .splitIntoNonEmptyPieces(
-            shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-              random,
-              followingRecordingsGroupedById
-            ).zipWithIndex
-          )
-          .toVector
-        baseHistoryLength = bigShuffledHistoryOverLotsOfThings.length
-        annulmentsLength  = annulmentsGalore.length
-        rewritingHistoryLength =
-          bigFollowingShuffledHistoryOverLotsOfThings.length
-        asOfs <- Gen.listOfN(
-          baseHistoryLength + annulmentsLength + rewritingHistoryLength,
-          instantGenerator
-        ) map (_.sorted)
-        (baseAsOfs, followingAsOfs) = asOfs splitAt baseHistoryLength
-        (annulmentAsOfs, rewritingAsOfs) =
-          followingAsOfs splitAt annulmentsLength
-      } yield (
-        followingRecordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        annulmentsGalore,
-        bigFollowingShuffledHistoryOverLotsOfThings,
-        baseAsOfs,
-        annulmentAsOfs,
-        rewritingAsOfs,
-        forkAsOf,
-        forkWhen,
-        queryWhen,
-        seed
-      )
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              followingRecordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              annulmentsGalore,
-              bigFollowingShuffledHistoryOverLotsOfThings,
+  @TestFactory
+  def anExperimentalWorldShouldBeAWorldInItsOwnRight(): DynamicTests = {
+    val testCaseTrials: Trials[IndependentWorldTestCase] = for {
+      baseHistory      <- chunkedHistoryTrials
+      followingHistory <- chunkedHistoryTrials
+      baseLength      = baseHistory.chunks.length
+      annulmentLength = baseHistory.annulmentsGalore.length
+      rewritingLength = followingHistory.chunks.length
+      allAsOfs <- instantTrials
+        .listsOfSize(baseLength + annulmentLength + rewritingLength)
+        .map(_.sorted)
+      (baseAsOfs, afterBaseAsOfs)      = allAsOfs.splitAt(baseLength)
+      (annulmentAsOfs, rewritingAsOfs) = afterBaseAsOfs.splitAt(annulmentLength)
+      forkAsOf  <- asOfOrBoundaryTrials(baseAsOfs)
+      forkWhen  <- unboundedInstantTrials
+      queryWhen <- unboundedInstantTrials
+      forkPlan  <- forkPlanTrials
+    } yield IndependentWorldTestCase(
+      baseHistory,
+      followingHistory,
+      baseAsOfs,
+      annulmentAsOfs,
+      rewritingAsOfs,
+      forkAsOf,
+      forkWhen,
+      queryWhen,
+      forkPlan
+    )
+
+    testCaseTrials.withLimit(100).dynamicTests {
+      case IndependentWorldTestCase(
+            baseHistory,
+            followingHistory,
+            baseAsOfs,
+            annulmentAsOfs,
+            rewritingAsOfs,
+            forkAsOf,
+            forkWhen,
+            queryWhen,
+            forkPlan
+          ) =>
+        Using.resource(makeWorld()) { baseWorld =>
+          Using.Manager { implicit manager =>
+            recordEventsInWorld(
+              liftRecordings(baseHistory.chunks),
               baseAsOfs,
+              baseWorld
+            )
+
+            val (_, experimentalWorld) = scopeAndExperimentalWorldFor(
+              baseWorld,
+              forkWhen,
+              forkAsOf,
+              forkPlan
+            )
+
+            recordEventsInWorld(
+              baseHistory.annulmentsGalore,
               annulmentAsOfs,
+              experimentalWorld
+            )
+            recordEventsInWorld(
+              liftRecordings(followingHistory.chunks),
               rewritingAsOfs,
-              forkAsOf,
-              forkWhen,
-              queryWhen,
-              seed
-            ) =>
-          Using.resource(makeWorld()) { baseWorld =>
-            Using.Manager { manager =>
-              recordEventsInWorld(
-                liftRecordings(bigShuffledHistoryOverLotsOfThings),
-                baseAsOfs,
-                baseWorld
+              experimentalWorld
+            )
+
+            val scopeFromExperimentalWorld =
+              experimentalWorld.scopeFor(
+                queryWhen,
+                experimentalWorld.nextRevision
               )
 
-              val (_, experimentalWorld) = scopeAndExperimentalWorldFor(
-                baseWorld,
-                forkWhen,
-                forkAsOf,
-                seed
-              )(manager)
-
-              recordEventsInWorld(
-                annulmentsGalore,
-                annulmentAsOfs,
-                experimentalWorld
-              )
-
-              recordEventsInWorld(
-                liftRecordings(bigFollowingShuffledHistoryOverLotsOfThings),
-                rewritingAsOfs,
-                experimentalWorld
-              )
-
-              val scopeFromExperimentalWorld =
-                experimentalWorld
-                  .scopeFor(queryWhen, experimentalWorld.nextRevision)
-
-              val checks = for {
-                RecordingsNoLaterThan(
-                  historyId,
-                  historiesFrom,
-                  pertinentRecordings,
-                  _,
-                  _
-                ) <-
-                  followingRecordingsGroupedById flatMap (_.thePartNoLaterThan(
-                    queryWhen
-                  ))
-                Seq(history) = historiesFrom(scopeFromExperimentalWorld)
-              } yield (historyId, history.datums, pertinentRecordings.map(_._1))
-
-              if (checks.nonEmpty) {
-                Prop.all(checks.map {
-                  case (historyId, actualHistory, expectedHistory) =>
-                    ((actualHistory.length == expectedHistory.length) :| s"For ${historyId}, ${actualHistory.length} == expectedHistory.length") &&
-                    Prop.all(
-                      (actualHistory zip expectedHistory zipWithIndex) map {
-                        case ((actual, expected), step) =>
-                          (actual == expected) :| s"For ${historyId}, @step ${step}, ${actual} == ${expected}"
-                      } toSeq: _*
-                    )
-                }: _*)
-              } else Prop.undecided
-            }.get
-          }
-      })
+            verifyRecordingsAtScope(
+              followingHistory.recordingsGroupedById,
+              scopeFromExperimentalWorld,
+              queryWhen
+            )
+          }.get
+        }
     }
+  }
 
-    it should "not affect its base world when it is revised" in {
-      val testCaseGenerator = for {
-        forkAsOf  <- instantGenerator
-        forkWhen  <- unboundedInstantGenerator
-        queryWhen <- unboundedInstantGenerator
-        recordingsGroupedById <- recordingsGroupedByIdGenerator(
-          forbidAnnihilations = false
-        )
-        seed <- seedGenerator
-        random = new Random(seed)
-        bigShuffledHistoryOverLotsOfThings = random
-          .splitIntoNonEmptyPieces(
-            shuffleRecordingsPreservingRelativeOrderOfEventsAtTheSameWhen(
-              random,
-              recordingsGroupedById
-            ).zipWithIndex
-          )
-          .toVector
-        allEventIds = bigShuffledHistoryOverLotsOfThings flatMap (_ map (_._2))
-        annulmentsGalore = List(
-          allEventIds map ((None: Option[(Unbounded[Instant], Event)]) -> _)
-        )
-        baseHistoryLength = bigShuffledHistoryOverLotsOfThings.length
-        annulmentsLength  = annulmentsGalore.length
-        asOfs <- Gen.listOfN(
-          baseHistoryLength + annulmentsLength,
-          instantGenerator
-        ) map (_.sorted)
-        (baseAsOfs, followingAsOfs) = asOfs splitAt baseHistoryLength
+  @TestFactory
+  def anExperimentalWorldShouldNotAffectItsBaseWorldWhenItIsRevised()
+      : DynamicTests = {
+    val testCaseTrials: Trials[ExperimentalWorldRevisedTestCase] = for {
+      history <- chunkedHistoryTrials
+      baseLength      = history.chunks.length
+      annulmentLength = history.annulmentsGalore.length
+      allAsOfs <- instantTrials
+        .listsOfSize(baseLength + annulmentLength)
+        .map(_.sorted)
+      (baseAsOfs, annulmentAsOfs) = allAsOfs.splitAt(baseLength)
+      forkAsOf  <- asOfOrBoundaryTrials(baseAsOfs)
+      forkWhen  <- unboundedInstantTrials
+      queryWhen <- unboundedInstantTrials
+      forkPlan  <- forkPlanTrials
+    } yield ExperimentalWorldRevisedTestCase(
+      history,
+      baseAsOfs,
+      annulmentAsOfs,
+      forkAsOf,
+      forkWhen,
+      queryWhen,
+      forkPlan
+    )
 
-      } yield (
-        recordingsGroupedById,
-        bigShuffledHistoryOverLotsOfThings,
-        annulmentsGalore,
-        baseAsOfs,
-        followingAsOfs,
-        forkAsOf,
-        forkWhen,
-        queryWhen,
-        seed
-      )
-      check(Prop.forAllNoShrink(testCaseGenerator) {
-        case (
-              recordingsGroupedById,
-              bigShuffledHistoryOverLotsOfThings,
-              annulmentsGalore,
+    testCaseTrials.withLimit(100).dynamicTests {
+      case ExperimentalWorldRevisedTestCase(
+            history,
+            baseAsOfs,
+            annulmentAsOfs,
+            forkAsOf,
+            forkWhen,
+            queryWhen,
+            forkPlan
+          ) =>
+        Using.resource(makeWorld()) { baseWorld =>
+          Using.Manager { implicit manager =>
+            recordEventsInWorld(
+              liftRecordings(history.chunks),
               baseAsOfs,
-              followingAsOfs,
-              forkAsOf,
+              baseWorld
+            )
+
+            val (_, experimentalWorld) = scopeAndExperimentalWorldFor(
+              baseWorld,
               forkWhen,
-              queryWhen,
-              seed
-            ) =>
-          Using.resource(makeWorld()) { baseWorld =>
-            Using.Manager { manager =>
-              recordEventsInWorld(
-                liftRecordings(bigShuffledHistoryOverLotsOfThings),
-                baseAsOfs,
-                baseWorld
-              )
+              forkAsOf,
+              forkPlan
+            )
 
-              val (_, experimentalWorld) = scopeAndExperimentalWorldFor(
-                baseWorld,
-                forkWhen,
-                forkAsOf,
-                seed
-              )(manager)
+            recordEventsInWorld(
+              history.annulmentsGalore,
+              annulmentAsOfs,
+              experimentalWorld
+            )
 
-              recordEventsInWorld(
-                annulmentsGalore,
-                followingAsOfs,
-                experimentalWorld
-              )
+            val scopeFromBaseWorld =
+              baseWorld.scopeFor(queryWhen, baseWorld.nextRevision)
 
-              val scopeFromBaseWorld =
-                baseWorld.scopeFor(queryWhen, baseWorld.nextRevision)
-
-              val checks = for {
-                RecordingsNoLaterThan(
-                  historyId,
-                  historiesFrom,
-                  pertinentRecordings,
-                  _,
-                  _
-                ) <- recordingsGroupedById flatMap (_.thePartNoLaterThan(
-                    queryWhen
-                  ))
-                Seq(history) = historiesFrom(scopeFromBaseWorld)
-              } yield (
-                historyId,
-                history.datums,
-                pertinentRecordings.map(_._1)
-              )
-
-              if (checks.nonEmpty) {
-                Prop.all(checks.map {
-                  case (historyId, actualHistory, expectedHistory) =>
-                    ((actualHistory.length == expectedHistory.length) :| s"For ${historyId}, ${actualHistory.length} == expectedHistory.length") &&
-                    Prop.all(
-                      (actualHistory zip expectedHistory zipWithIndex) map {
-                        case ((actual, expected), step) =>
-                          (actual == expected) :| s"For ${historyId}, @step ${step}, ${actual} == ${expected}"
-                      } toSeq: _*
-                    )
-                }: _*)
-              } else Prop.undecided
-            }.get
-          }
-      })
+            verifyRecordingsAtScope(
+              history.recordingsGroupedById,
+              scopeFromBaseWorld,
+              queryWhen
+            )
+          }.get
+        }
     }
   }
 }

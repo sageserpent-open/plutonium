@@ -37,21 +37,24 @@ lazy val settings = Seq(
   libraryDependencies += "com.sageserpent" %% "americium-utilities" % "2.2.1" % "test",
   libraryDependencies += "com.eed3si9n.expecty" %% "expecty" % "0.17.1" % "test",
   libraryDependencies += "org.slf4j"       % "slf4j-nop"  % "2.0.18" % "test",
-  libraryDependencies += "org.scalatest"  %% "scalatest"  % "3.2.20" % "test",
-  libraryDependencies += "org.scalacheck" %% "scalacheck" % "1.19.0" % "test",
-  libraryDependencies += "org.scalatestplus" %% "scalacheck-1-18" % "3.2.19.0" % "test",
   libraryDependencies += "org.scalamock" %% "scalamock" % "7.5.5"  % "test",
   libraryDependencies += "com.github.sbt.junit" % "jupiter-interface" % JupiterKeys.jupiterVersion.value % "test",
   libraryDependencies += "org.typelevel" %% "cats-laws" % "2.13.0" % "test",
-  libraryDependencies += "org.typelevel" %% "cats-testkit-scalatest" % "2.1.5" % "test",
-  libraryDependencies += "com.github.alexarchambault" %% "scalacheck-shapeless_1.14" % "1.2.5" % "test",
   libraryDependencies += "org.scala-lang.modules" %% "scala-parallel-collections" % "1.2.0" % "test",
   libraryDependencies += "com.lihaoyi" %% "pprint" % "0.9.6" % "test",
   publishMavenStyle := true,
   licenses += ("MIT", url("http://opensource.org/licenses/MIT")),
   bintrayVcsUrl := Some("git@github.com:sageserpent-open/plutonium.git"),
-  Test / fork   := true,
+  Test / fork               := true,
   Test / testForkedParallel := true,
+  Test / logLevel           := Level.Error,
+  // `JUnitXmlTestsListener` buffers every dynamic test display name in the
+  // parent sbt JVM heap; with Americium's multi-kilobyte pretty-printed test
+  // case names across thousands of trials, this causes severe GC thrashing and
+  // OOMs during XML serialization.
+  Test / testListeners := (Test / testListeners).value.filterNot(
+    _.isInstanceOf[sbt.JUnitXmlTestsListener]
+  ),
   Test / javaOptions ++= openSesames,
   Benchmark / fork := true,
   Benchmark / javaOptions ++= openSesames

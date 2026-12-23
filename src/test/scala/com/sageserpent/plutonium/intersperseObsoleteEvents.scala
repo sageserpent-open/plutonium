@@ -1,8 +1,7 @@
 package com.sageserpent.plutonium
 
-import com.sageserpent.americium.utilities.randomEnrichment._
-
-import scala.util.Random
+import com.sageserpent.americium.Trials
+import com.sageserpent.americium.Trials.api
 
 object intersperseObsoleteEvents {
   type EventId = Int
@@ -10,10 +9,9 @@ object intersperseObsoleteEvents {
   def mixUpEnsuringObsoleteThingsAreEventuallySucceededByFinalThings[
       EventRelatedThing
   ](
-      random: Random,
       finalEventRelatedThings: Seq[EventRelatedThing],
       obsoleteEventRelatedThings: Seq[EventRelatedThing]
-  ): LazyList[(Option[EventRelatedThing], EventId)] = {
+  ): Trials[List[(Option[EventRelatedThing], EventId)]] = {
     case class UnfoldState(
         finalEventRelatedThings: Seq[EventRelatedThing],
         obsoleteEventRelatedThings: Seq[EventRelatedThing],
@@ -24,138 +22,143 @@ object intersperseObsoleteEvents {
 
     def yieldEitherARecordingOrAnObsoleteRecording(
         unfoldState: UnfoldState
-    ): LazyList[(Option[EventRelatedThing], EventId)] =
-      unfoldState match {
-        case unfoldState @ UnfoldState(
-              finalEventRelatedThings,
-              obsoleteEventRelatedThings,
-              eventId,
-              eventsToBeCorrected
-            ) =>
-          if (finalEventRelatedThings.isEmpty) {
-            if (eventsToBeCorrected.nonEmpty) {
-              // Issue annulments correcting any outstanding obsolete events.
-              val obsoleteEventId = random.chooseOneOf(eventsToBeCorrected)
-
-              (
-                None,
-                obsoleteEventId
-              ) #:: yieldEitherARecordingOrAnObsoleteRecording(
-                unfoldState.copy(
-                  eventsToBeCorrected = eventsToBeCorrected - obsoleteEventId
-                )
-              )
-            } else LazyList.empty // All done.
-          } else if (
-            obsoleteEventRelatedThings.nonEmpty && random
-              .nextBoolean()
-          ) {
-            val Seq(
-              obsoleteEventRelatedThing,
-              remainingObsoleteEventRelatedThings @ _*
-            ) =
-              obsoleteEventRelatedThings
-            if (eventsToBeCorrected.nonEmpty && random.nextBoolean()) {
-              // Correct an obsolete event with another obsolete event.
-              (
-                Some(obsoleteEventRelatedThing),
-                random
-                  .chooseOneOf(eventsToBeCorrected)
-              ) #:: yieldEitherARecordingOrAnObsoleteRecording(
-                unfoldState.copy(obsoleteEventRelatedThings =
-                  remainingObsoleteEventRelatedThings
-                )
-              )
-            } else {
-              // Take some event id that denotes a subsequent non-obsolete event
-              // and make an obsolete revision of it.
-              val anticipatedEventId = eventId + random
-                .chooseAnyNumberFromZeroToOneLessThan(
-                  onePastMaximumEventId - eventId
-                )
-              (
-                Some(obsoleteEventRelatedThing),
-                anticipatedEventId
-              ) #:: yieldEitherARecordingOrAnObsoleteRecording(
-                unfoldState
-                  .copy(
-                    obsoleteEventRelatedThings =
-                      remainingObsoleteEventRelatedThings,
+    ): Trials[List[(Option[EventRelatedThing], EventId)]] =
+      api.delay {
+        if (unfoldState.finalEventRelatedThings.isEmpty) {
+          if (unfoldState.eventsToBeCorrected.nonEmpty) {
+            // Issue annulments correcting any outstanding obsolete events.
+            api
+              .choose(unfoldState.eventsToBeCorrected)
+              .flatMap(obsoleteEventId =>
+                yieldEitherARecordingOrAnObsoleteRecording(
+                  unfoldState.copy(
                     eventsToBeCorrected =
-                      eventsToBeCorrected + anticipatedEventId
+                      unfoldState.eventsToBeCorrected - obsoleteEventId
                   )
+                ).map((None, obsoleteEventId) :: _)
               )
-            }
-          } else if (eventsToBeCorrected.nonEmpty && random.nextBoolean()) {
-            // Just annul an obsolete event for the sake of it, even though the
-            // non-obsolete correction is still yet to follow.
-            val obsoleteEventId = random.chooseOneOf(eventsToBeCorrected)
-            (
-              None,
-              obsoleteEventId
-            ) #:: yieldEitherARecordingOrAnObsoleteRecording(
-              unfoldState.copy(
-                eventsToBeCorrected = eventsToBeCorrected - obsoleteEventId
-              )
-            )
-          } else {
-            // Issue the definitive non-obsolete event; this will not be
-            // subsequently corrected.
-            val Seq(eventRelatedThing, remainingFinalEventRelatedThings @ _*) =
-              finalEventRelatedThings
-            (
-              Some(eventRelatedThing),
-              eventId
-            ) #:: yieldEitherARecordingOrAnObsoleteRecording(
-              unfoldState.copy(
-                finalEventRelatedThings = remainingFinalEventRelatedThings,
-                eventId = 1 + eventId,
-                eventsToBeCorrected = eventsToBeCorrected - eventId
-              )
-            )
+          } else api.only(Nil) // All done.
+        } else {
+          api.booleans.flatMap {
+            case true if unfoldState.obsoleteEventRelatedThings.nonEmpty =>
+              val obsoleteEventRelatedThing =
+                unfoldState.obsoleteEventRelatedThings.head
+              val remainingObsoleteEventRelatedThings =
+                unfoldState.obsoleteEventRelatedThings.tail
+
+              api.booleans.flatMap {
+                case true if unfoldState.eventsToBeCorrected.nonEmpty =>
+                  // Correct an obsolete event with another obsolete
+                  // event.
+                  api
+                    .choose(unfoldState.eventsToBeCorrected)
+                    .flatMap(obsoleteEventId =>
+                      yieldEitherARecordingOrAnObsoleteRecording(
+                        unfoldState.copy(obsoleteEventRelatedThings =
+                          remainingObsoleteEventRelatedThings
+                        )
+                      ).map(
+                        (
+                          Some(obsoleteEventRelatedThing),
+                          obsoleteEventId
+                        ) :: _
+                      )
+                    )
+                case _ =>
+                  // Take some event id that denotes a subsequent
+                  // non-obsolete event
+                  // and make an obsolete revision of it.
+                  val maxOffset =
+                    onePastMaximumEventId - unfoldState.eventId - 1
+                  api.integers(0, maxOffset).flatMap(offset => {
+                    val anticipatedEventId = unfoldState.eventId + offset
+                    yieldEitherARecordingOrAnObsoleteRecording(
+                      unfoldState
+                        .copy(
+                          obsoleteEventRelatedThings =
+                            remainingObsoleteEventRelatedThings,
+                          eventsToBeCorrected =
+                            unfoldState.eventsToBeCorrected + anticipatedEventId
+                        )
+                    ).map(
+                      (
+                        Some(obsoleteEventRelatedThing),
+                        anticipatedEventId
+                      ) :: _
+                    )
+                  })
+              }
+            case _ =>
+              api.booleans.flatMap {
+                case true if unfoldState.eventsToBeCorrected.nonEmpty =>
+                  // Just annul an obsolete event for the sake of it, even though the
+                  // non-obsolete correction is still yet to follow.
+                  api
+                    .choose(unfoldState.eventsToBeCorrected)
+                    .flatMap(obsoleteEventId =>
+                      yieldEitherARecordingOrAnObsoleteRecording(
+                        unfoldState.copy(
+                          eventsToBeCorrected =
+                            unfoldState.eventsToBeCorrected - obsoleteEventId
+                        )
+                      ).map((None, obsoleteEventId) :: _)
+                    )
+                case _ =>
+                  // Issue the definitive non-obsolete event; this will not be
+                  // subsequently corrected.
+                  val eventRelatedThing =
+                    unfoldState.finalEventRelatedThings.head
+                  val remainingFinalEventRelatedThings =
+                    unfoldState.finalEventRelatedThings.tail
+                  yieldEitherARecordingOrAnObsoleteRecording(
+                    unfoldState.copy(
+                      finalEventRelatedThings = remainingFinalEventRelatedThings,
+                      eventId = 1 + unfoldState.eventId,
+                      eventsToBeCorrected =
+                        unfoldState.eventsToBeCorrected - unfoldState.eventId
+                    )
+                  ).map((Some(eventRelatedThing), unfoldState.eventId) :: _)
+              }
           }
+        }
       }
 
     yieldEitherARecordingOrAnObsoleteRecording(
       UnfoldState(
-        finalEventRelatedThings,
-        obsoleteEventRelatedThings,
-        0,
-        Set.empty
+        finalEventRelatedThings = finalEventRelatedThings,
+        obsoleteEventRelatedThings = obsoleteEventRelatedThings,
+        eventId = 0,
+        eventsToBeCorrected = Set.empty
       )
     )
   }
 
   def chunkKeepingEventIdsUniquePerChunk[EventRelatedThing](
-      random: Random,
       eventIdPieces: Seq[(EventRelatedThing, EventId)]
-  ): Seq[Seq[(EventRelatedThing, EventId)]] = {
-    val trialSplit =
-      random.splitIntoNonEmptyPieces(eventIdPieces).toVector
-
-    trialSplit flatMap (chunk =>
-      if (
-        chunk.groupBy(_._2).exists { case (_, groupForAnEventId) =>
-          1 < groupForAnEventId.size
-        }
-      )
-        chunkKeepingEventIdsUniquePerChunk(random, chunk)
-      else Seq(chunk)
-    )
+  ): Trials[Seq[Seq[(EventRelatedThing, EventId)]]] = {
+    api.splitsIntoNonEmptyPieces(eventIdPieces).flatMap { chunks =>
+      val processedChunksTrials = chunks.map { chunk =>
+        val chunkSeq = chunk.toSeq
+        if (
+          chunkSeq.groupBy(_._2).exists { case (_, groupForAnEventId) =>
+            1 < groupForAnEventId.size
+          }
+        )
+          chunkKeepingEventIdsUniquePerChunk(chunkSeq)
+        else
+          api.only(Seq(chunkSeq))
+      }
+      api.sequences(processedChunksTrials).map(_.flatten)
+    }
   }
 
   def apply[EventRelatedThing](
-      random: Random,
       eventRelatedThings: Seq[EventRelatedThing],
       obsoleteEventRelatedThings: Seq[EventRelatedThing]
-  ): Seq[Seq[(Option[EventRelatedThing], EventId)]] = {
-    chunkKeepingEventIdsUniquePerChunk(
-      random,
-      mixUpEnsuringObsoleteThingsAreEventuallySucceededByFinalThings(
-        random,
-        eventRelatedThings,
-        obsoleteEventRelatedThings
-      ).toVector
-    )
+  ): Trials[Seq[Seq[(Option[EventRelatedThing], EventId)]]] = {
+    mixUpEnsuringObsoleteThingsAreEventuallySucceededByFinalThings(
+      eventRelatedThings,
+      obsoleteEventRelatedThings
+    ).flatMap(mixedUp => chunkKeepingEventIdsUniquePerChunk(mixedUp))
   }
 }

@@ -1,154 +1,162 @@
 package com.sageserpent.plutonium.efficient
 
+import com.sageserpent.americium.Trials
+import com.sageserpent.americium.junit5._
+import com.sageserpent.plutonium.utilities.ExpectyFlavouredAssert.{assert, withClue}
+import com.sageserpent.plutonium.utilities.Unbounded
 import com.sageserpent.plutonium.{
   Event,
   ItemCache,
-  WorldSpecSupport,
+  WorldBehavioursSupport,
   intersperseObsoleteEvents
 }
-import org.scalacheck.{ShrinkLowPriority => NoShrinking}
-import org.scalatest.Inspectors
-import org.scalatest.exceptions.TestFailedException
-import org.scalatest.flatspec.AnyFlatSpec
-import org.scalatest.matchers.should.Matchers
-import org.scalatestplus.scalacheck.ScalaCheckPropertyChecks
+import org.junit.jupiter.api.TestFactory
 
+import _root_.java.time.Instant
 import scala.collection.immutable.TreeMap
-import scala.language.postfixOps
-import scala.util.Random
 
-class TimelineSpec
-    extends AnyFlatSpec
-    with Matchers
-    with ScalaCheckPropertyChecks
-    with NoShrinking
-    with WorldSpecSupport {
+object TimelineSpec {
+  type SpecificEventId = intersperseObsoleteEvents.EventId
 
-  type SpecificEventId = Int
+  case class BlockBookingTestCase(
+      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+      queryWhen: Unbounded[Instant]
+  )
 
-  "Booking in events in one block revision" should "capture the correct state in the blob storage" in {
-    forAll(
-      recordingsGroupedByIdGenerator(forbidAnnihilations = false),
-      unboundedInstantGenerator
-    ) { (recordingsGroupedById, queryWhen) =>
-      val events: Map[SpecificEventId, Some[Event]] = TreeMap(
-        // Use 'TreeMap' as it won't rearrange the key ordering. We do this
-        // purely
-        // to ensure that events that occur at the same time won't be shuffled
-        // as
-        // they go into the map wrt the expected histories.
-        (recordingsGroupedById.flatMap(_.events) map (_._2)).zipWithIndex map {
-          case (event, index) => index -> Some(event)
-        }: _*
+  case class IncrementalBookingsTestCase(
+      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+      severalRevisionBookings: Seq[Seq[(Option[Event], SpecificEventId)]],
+      queryWhen: Unbounded[Instant]
+  )
+}
+
+class TimelineSpec extends WorldBehavioursSupport {
+  import TimelineSpec._
+
+  private def eventsInOneBlockFrom(
+      events: Seq[Event]
+  ): Map[SpecificEventId, Some[Event]] =
+    TreeMap(
+      // Use `TreeMap` so key ordering is preserved and events occurring at the
+      // same instant are not shuffled relative to the expected histories.
+      events.zipWithIndex.map { case (event, index) =>
+        index -> Some(event)
+      }: _*
+    )
+
+  @TestFactory
+  def bookingEventsInOneBlockRevisionShouldCaptureCorrectStateInBlobStorage()
+      : DynamicTests = {
+    val testCaseTrials: Trials[BlockBookingTestCase] = for {
+      recordingsGroupedById <- recordingsGroupedByIdTrials(
+        forbidAnnihilations = false
       )
+      queryWhen <- unboundedInstantTrials
+    } yield BlockBookingTestCase(recordingsGroupedById, queryWhen)
 
-      val itemCache: ItemCache =
-        ItemCacheUsingBlobStorage.itemCacheAt(
-          queryWhen,
-          Timeline.emptyTimeline
-            .revise(events)
-            .blobStorage
+    testCaseTrials.withLimit(100).dynamicTests {
+      case BlockBookingTestCase(recordingsGroupedById, queryWhen) =>
+        val events = eventsInOneBlockFrom(
+          recordingsGroupedById.flatMap(_.events).map(_._2)
         )
 
-      val checks = for {
-        RecordingsNoLaterThan(
-          historyId,
-          historiesFrom,
-          pertinentRecordings,
-          _,
-          _
-        ) <- recordingsGroupedById flatMap (_.thePartNoLaterThan(queryWhen))
-        Seq(history) = historiesFrom(itemCache)
-      } yield (historyId, history.datums, pertinentRecordings.map(_._1))
+        val itemCache: ItemCache =
+          ItemCacheUsingBlobStorage.itemCacheAt(
+            queryWhen,
+            Timeline.emptyTimeline
+              .revise(events)
+              .blobStorage
+          )
 
-      Inspectors.forAll(checks) {
-        case (historyId, actualDatums, expectedDatums) =>
-          try {
-            actualDatums should contain theSameElementsInOrderAs expectedDatums
-          } catch {
-            case testFailedException: TestFailedException =>
-              throw testFailedException.modifyMessage(
-                _.map(message => s"for id: $historyId at: $queryWhen, $message")
-              )
+        for {
+          RecordingsNoLaterThan(
+            historyId,
+            historiesFrom,
+            pertinentRecordings,
+            _,
+            _
+          ) <- recordingsGroupedById.flatMap(_.thePartNoLaterThan(queryWhen))
+        } {
+          val histories = historiesFrom(itemCache)
+          withClue(s"for id: $historyId at: $queryWhen") {
+            assert(histories.size == 1)
+            val actualDatums   = histories.head.datums
+            val expectedDatums = pertinentRecordings.map(_._1)
+            assert(actualDatums == expectedDatums)
           }
-      }
+        }
     }
   }
 
-  "Booking in events over several revisions with other events that are revised or annulled" should "result in the same blob storage state as booking in the events via a single block revision" in {
-    forAll(
-      recordingsGroupedByIdGenerator(forbidAnnihilations = false),
-      nonConflictingRecordingsGroupedByIdGenerator.map(
-        _.flatMap(_.events) map (_._2)
-      ),
-      seedGenerator,
-      unboundedInstantGenerator
-    ) { (recordingsGroupedById, obsoleteEvents, seed, queryWhen) =>
-      val events = recordingsGroupedById.flatMap(_.events) map (_._2)
-
-      val eventsInOneBlock: Map[SpecificEventId, Some[Event]] = TreeMap(
-        // Use 'TreeMap' as it won't rearrange the key ordering. We do this
-        // purely
-        // to ensure that events that occur at the same time won't be shuffled
-        // as
-        // they go into the map wrt the expected histories.
-        events.zipWithIndex map { case (event, index) =>
-          index -> Some(event)
-        }: _*
+  @TestFactory
+  def bookingEventsOverSeveralRevisionsWithObsoleteEventsShouldMatchSingleBlockRevision()
+      : DynamicTests = {
+    val testCaseTrials: Trials[IncrementalBookingsTestCase] = for {
+      recordingsGroupedById <- recordingsGroupedByIdTrials(
+        forbidAnnihilations = false
       )
-
-      val itemCacheFromBlockBooking =
-        ItemCacheUsingBlobStorage.itemCacheAt(
-          queryWhen,
-          Timeline.emptyTimeline
-            .revise(eventsInOneBlock)
-            .blobStorage
-        )
-
-      val random = new Random(seed)
-
-      val severalRevisionBookingsWithObsoleteEventsThrownIn
-          : List[Map[SpecificEventId, Option[Event]]] =
-        intersperseObsoleteEvents(random, events, obsoleteEvents) map (
-          booking => TreeMap(booking.map(_.swap): _*)
-        ) toList
-
-      val timelineResultingFromIncrementalBookings =
-        (Timeline.emptyTimeline /: severalRevisionBookingsWithObsoleteEventsThrownIn) {
-          case (timeline, booking) =>
-            timeline.revise(booking)
-        }
-
-      val itemCacheFromIncrementalBookings =
-        ItemCacheUsingBlobStorage.itemCacheAt(
-          queryWhen,
-          timelineResultingFromIncrementalBookings.blobStorage
-        )
-
-      val checks = for {
-        RecordingsNoLaterThan(historyId, historiesFrom, _, _, _) <-
-          recordingsGroupedById flatMap (_.thePartNoLaterThan(queryWhen))
-        Seq(historyFromBlockBooking) = historiesFrom(itemCacheFromBlockBooking)
-        Seq(historyFromIncrementalBookings) = historiesFrom(
-          itemCacheFromIncrementalBookings
-        )
-      } yield (
-        historyId,
-        historyFromIncrementalBookings.datums,
-        historyFromBlockBooking.datums
+      obsoleteRecordingsGroupedById <- nonConflictingRecordingsGroupedByIdTrials
+      events = recordingsGroupedById.flatMap(_.events).map(_._2)
+      obsoleteEvents = obsoleteRecordingsGroupedById
+        .flatMap(_.events)
+        .map(_._2)
+      severalRevisionBookings <- intersperseObsoleteEvents(
+        events,
+        obsoleteEvents
       )
+      queryWhen <- unboundedInstantTrials
+    } yield IncrementalBookingsTestCase(
+      recordingsGroupedById,
+      severalRevisionBookings,
+      queryWhen
+    )
 
-      Inspectors.forAll(checks) {
-        case (historyId, actualDatums, expectedDatums) =>
-          try {
-            actualDatums should contain theSameElementsInOrderAs expectedDatums
-          } catch {
-            case testFailedException: TestFailedException =>
-              throw testFailedException.modifyMessage(
-                _.map(message => s"for id: $historyId at: $queryWhen, $message")
-              )
+    testCaseTrials.withLimit(100).dynamicTests {
+      case IncrementalBookingsTestCase(
+            recordingsGroupedById,
+            severalRevisionBookings,
+            queryWhen
+          ) =>
+        val eventsInOneBlock = eventsInOneBlockFrom(
+          recordingsGroupedById.flatMap(_.events).map(_._2)
+        )
+
+        val itemCacheFromBlockBooking =
+          ItemCacheUsingBlobStorage.itemCacheAt(
+            queryWhen,
+            Timeline.emptyTimeline
+              .revise(eventsInOneBlock)
+              .blobStorage
+          )
+
+        val timelineResultingFromIncrementalBookings =
+          severalRevisionBookings.foldLeft(Timeline.emptyTimeline) {
+            case (timeline, booking) =>
+              timeline.revise(TreeMap(booking.map(_.swap): _*))
           }
-      }
+
+        val itemCacheFromIncrementalBookings =
+          ItemCacheUsingBlobStorage.itemCacheAt(
+            queryWhen,
+            timelineResultingFromIncrementalBookings.blobStorage
+          )
+
+        for {
+          RecordingsNoLaterThan(historyId, historiesFrom, _, _, _) <-
+            recordingsGroupedById.flatMap(_.thePartNoLaterThan(queryWhen))
+        } {
+          val historiesFromBlockBooking =
+            historiesFrom(itemCacheFromBlockBooking)
+          val historiesFromIncrementalBookings =
+            historiesFrom(itemCacheFromIncrementalBookings)
+          withClue(s"for id: $historyId at: $queryWhen") {
+            assert(historiesFromBlockBooking.size == 1)
+            assert(historiesFromIncrementalBookings.size == 1)
+            assert(
+              historiesFromIncrementalBookings.head.datums == historiesFromBlockBooking.head.datums
+            )
+          }
+        }
     }
   }
 }

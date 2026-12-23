@@ -1,23 +1,34 @@
 package com.sageserpent.plutonium.storage
 
+import com.sageserpent.americium.Trials
+import com.sageserpent.americium.Trials.api
+import com.sageserpent.americium.junit5.{DynamicTests, Syntax}
 import com.sageserpent.plutonium.efficient.{
   BlobStorage,
   ItemStateStorage,
+  ItemStateUpdateKey,
   ItemStateUpdateTime,
-  Timeline
+  LowerBoundOfTimeslice,
+  Timeline,
+  UpperBoundOfTimeslice
+}
+import com.sageserpent.plutonium.utilities.ExpectyFlavouredAssert.{
+  assert,
+  withClue
+}
+import com.sageserpent.plutonium.utilities.{
+  Finite,
+  NegativeInfinity,
+  PositiveInfinity,
+  Unbounded
 }
 import com.sageserpent.plutonium.{
   ConnectionPoolResource,
   FooHistory,
-  SharedGenerators,
   Thing,
   UniqueItemSpecification
 }
-import org.scalacheck.ScalacheckShapeless._
-import org.scalacheck.{Arbitrary, Gen}
-import org.scalatest.flatspec.AnyFlatSpec
-import org.scalatest.matchers.should.Matchers
-import org.scalatestplus.scalacheck.ScalaCheckPropertyChecks
+import org.junit.jupiter.api.TestFactory
 import scalikejdbc.ConnectionPool
 
 import java.time.Instant
@@ -37,33 +48,7 @@ trait BlobStorageOnH2DatabaseSetupResource extends ConnectionPoolResource {
   }
 }
 
-object BlobStorageConformanceAgainstReferenceImplementation
-    extends SharedGenerators {
-  val operationGenerator: Gen[Operation] = {
-    implicit val arbitraryInstant: Arbitrary[Instant] = Arbitrary(
-      instantGenerator
-    )
-
-    implicit val arbitraryUuid: Arbitrary[UUID] = Arbitrary(Gen.uuid)
-
-    implicit val arbitraryId: Arbitrary[Any] = Arbitrary(
-      Gen.oneOf(stringIdGenerator, integerIdGenerator)
-    )
-
-    implicit val arbitraryClazz: Arbitrary[Class[_]] = Arbitrary(
-      Gen.oneOf(classOf[Any], classOf[Thing], classOf[FooHistory])
-    )
-
-    implicit val arbitraryUniqueItemSpecification
-        : Arbitrary[UniqueItemSpecification] = Arbitrary(for {
-      id    <- arbitraryId.arbitrary
-      clazz <- arbitraryClazz.arbitrary
-    } yield UniqueItemSpecification(id, clazz))
-
-    implicitly[Arbitrary[Operation]].arbitrary
-  }
-  val operationsGenerator: Gen[Seq[Operation]] =
-    Gen.nonEmptyListOf(operationGenerator)
+object BlobStorageConformanceAgainstReferenceImplementation {
   val maximumNumberOfAlternativeBlobStorages = 10
 
   sealed trait Operation
@@ -82,201 +67,275 @@ object BlobStorageConformanceAgainstReferenceImplementation
       itemSpecification: Either[UniqueItemSpecification, Class[_]],
       inclusive: Boolean
   ) extends Operation
+
+  // `BlobStorageOnH2` unpacks finite instants via `toEpochMilli`, so generate
+  // instants from epoch milliseconds, biasing toward a small range to exercise
+  // exact timestamp collisions alongside arbitrary Long boundaries.
+  private val instantTrials: Trials[Instant] =
+    api.alternateWithWeights(
+      3 -> api.integers(-10, 10).map(v => Instant.ofEpochMilli(v.toLong)),
+      1 -> api.longs.map(Instant.ofEpochMilli)
+    )
+
+  private val unboundedInstantTrials: Trials[Unbounded[Instant]] =
+    api.alternateWithWeights(
+      1  -> api.only(NegativeInfinity),
+      1  -> api.only(PositiveInfinity),
+      10 -> instantTrials.map(Finite.apply[Instant])
+    )
+
+  private val smallIndexTrials: Trials[Int] =
+    api.alternateWithWeights(
+      3 -> api.integers(-3, 3),
+      1 -> api.integers
+    )
+
+  private val itemStateUpdateKeyTrials: Trials[ItemStateUpdateKey] = for {
+    eventWhen       <- unboundedInstantTrials
+    eventRevision   <- smallIndexTrials
+    eventTiebreaker <- smallIndexTrials
+    intraEventIndex <- smallIndexTrials
+  } yield ItemStateUpdateKey(
+    (eventWhen, eventRevision, eventTiebreaker),
+    intraEventIndex
+  )
+
+  private val itemStateUpdateTimeTrials: Trials[ItemStateUpdateTime] =
+    api.alternate(
+      itemStateUpdateKeyTrials,
+      unboundedInstantTrials.map(LowerBoundOfTimeslice.apply),
+      unboundedInstantTrials.map(UpperBoundOfTimeslice.apply)
+    )
+
+  private val idTrials: Trials[Any] =
+    api.alternate(
+      api.integers(1, 5).map("Name: " + _.toString),
+      api.integers(-5, 5)
+    )
+
+  private val clazzTrials: Trials[Class[_]] =
+    api.choose(classOf[Any], classOf[Thing], classOf[FooHistory])
+
+  private val uniqueItemSpecificationTrials: Trials[UniqueItemSpecification] =
+    for {
+      id    <- idTrials
+      clazz <- clazzTrials
+    } yield UniqueItemSpecification(id, clazz)
+
+  private val uuidTrials: Trials[UUID] = for {
+    mostSignificantBits  <- api.longs
+    leastSignificantBits <- api.longs
+  } yield new UUID(mostSignificantBits, leastSignificantBits)
+
+  private val snapshotBlobTrials: Trials[ItemStateStorage.SnapshotBlob] = for {
+    payloadSize <- api.integers(0, 8)
+    payload     <- api.bytes.listsOfSize(payloadSize).map(_.toArray)
+    uuid        <- uuidTrials
+    key         <- itemStateUpdateKeyTrials.options
+  } yield ItemStateStorage.SnapshotBlob(payload, uuid, key)
+
+  private val snapshotEntryTrials
+      : Trials[(UniqueItemSpecification, Option[ItemStateStorage.SnapshotBlob])] =
+    for {
+      spec <- uniqueItemSpecificationTrials
+      blob <- snapshotBlobTrials.options
+    } yield spec -> blob
+
+  private val snapshotMapTrials
+      : Trials[Map[UniqueItemSpecification, Option[ItemStateStorage.SnapshotBlob]]] =
+    for {
+      size    <- api.integers(0, 5)
+      entries <- snapshotEntryTrials.listsOfSize(size)
+    } yield entries.toMap
+
+  private val recordingDatumEntryTrials: Trials[
+    (
+        ItemStateUpdateTime,
+        Map[UniqueItemSpecification, Option[ItemStateStorage.SnapshotBlob]]
+    )
+  ] = for {
+    when      <- itemStateUpdateTimeTrials
+    snapshots <- snapshotMapTrials
+  } yield when -> snapshots
+
+  private val revisionTrials: Trials[Revision] = for {
+    size    <- api.integers(0, 5)
+    entries <- recordingDatumEntryTrials.listsOfSize(size)
+  } yield Revision(entries.toMap)
+
+  private val queryingTrials: Trials[Querying] = for {
+    when <- itemStateUpdateTimeTrials
+    itemSpecification <- api.alternate(
+      uniqueItemSpecificationTrials.map(Left.apply),
+      clazzTrials.map(Right.apply)
+    )
+    inclusive <- api.booleans
+  } yield Querying(when, itemSpecification, inclusive)
+
+  val operationTrials: Trials[Operation] = api.alternateWithWeights(
+    3 -> revisionTrials,
+    1 -> itemStateUpdateTimeTrials.map(Retaining.apply),
+    3 -> queryingTrials
+  )
+
+  val operationsTrials: Trials[List[Operation]] =
+    for {
+      size       <- api.integers(1, 25)
+      operations <- operationTrials.listsOfSize(size)
+    } yield operations
+
+  private def multisetOf[A](elements: Seq[A]): Map[A, Int] =
+    elements.groupBy(identity).view.mapValues(_.size).toMap
 }
 
-trait BlobStorageConformanceAgainstReferenceImplementation
-    extends AnyFlatSpec
-    with Matchers
-    with ScalaCheckPropertyChecks {
+trait BlobStorageConformanceAgainstReferenceImplementation {
   this: BlobStorageResource =>
 
   import BlobStorageConformanceAgainstReferenceImplementation._
 
-  def suite: Unit = {
+  @TestFactory
+  def aConformingBlobStorageImplementationShouldBehaveLikeReferenceImplementation()
+      : DynamicTests =
+    operationsTrials.withLimit(200).dynamicTests { operations =>
+      Using.Manager { manager =>
+        val storage = blobStorage(manager)
+        val pairsOfTraineeAndExemplarImplementations: mutable.Queue[
+          (Timeline.BlobStorage, Timeline.BlobStorage)
+        ] = mutable.Queue.empty
 
-    "a conforming blob storage implementation" should "behave the same way as blob storage in memory" in {
-      var counter = 0
+        pairsOfTraineeAndExemplarImplementations.enqueue(
+          storage -> BlobStorageReferenceImplementation.empty
+        )
 
-      forAll(operationsGenerator, MinSuccessful(200)) { operations =>
-        println(counter)
-        counter += 1
-        Using.Manager { manager =>
-          val storage = blobStorage(manager)
-          val pairsOfTraineeAndExemplarImplementations: mutable.Queue[
-            (Timeline.BlobStorage, Timeline.BlobStorage)
-          ] =
-            mutable.Queue.empty
+        def enqueueBranch(
+            newPair: (Timeline.BlobStorage, Timeline.BlobStorage),
+            oldPair: (Timeline.BlobStorage, Timeline.BlobStorage)
+        ): Unit = {
+          pairsOfTraineeAndExemplarImplementations.enqueue(newPair)
+          if (
+            maximumNumberOfAlternativeBlobStorages > pairsOfTraineeAndExemplarImplementations.size
+          ) {
+            pairsOfTraineeAndExemplarImplementations.enqueue(oldPair)
+          }
+        }
 
-          pairsOfTraineeAndExemplarImplementations.enqueue(
-            storage -> BlobStorageReferenceImplementation.empty
-          )
+        def checkResults(when: ItemStateUpdateTime, inclusive: Boolean)(
+            traineeResult: Seq[UniqueItemSpecification],
+            traineeTimeslice: BlobStorage.Timeslice[
+              ItemStateStorage.SnapshotBlob
+            ]
+        )(
+            exemplarResult: Seq[UniqueItemSpecification],
+            exemplarTimeslice: BlobStorage.Timeslice[
+              ItemStateStorage.SnapshotBlob
+            ]
+        ): Unit = {
+          val traineeMultiset  = multisetOf(traineeResult)
+          val exemplarMultiset = multisetOf(exemplarResult)
+          withClue(
+            s"Unique item specifications mismatch at when: $when, inclusive: $inclusive " +
+              s"(left diff: ${traineeMultiset.keySet.diff(exemplarMultiset.keySet)}, " +
+              s"right diff: ${exemplarMultiset.keySet.diff(traineeMultiset.keySet)})"
+          ) {
+            assert(traineeMultiset == exemplarMultiset)
+          }
 
-          for {
-            operation <- operations
-          } {
-            def checkResults(when: ItemStateUpdateTime, inclusive: Boolean)(
-                traineeResult: Seq[UniqueItemSpecification],
-                traineeTimeslice: BlobStorage.Timeslice[
-                  ItemStateStorage.SnapshotBlob
-                ]
-            )(
-                exemplarResult: Seq[UniqueItemSpecification],
-                exemplarTimeslice: BlobStorage.Timeslice[
-                  ItemStateStorage.SnapshotBlob
-                ]
-            ): Unit = {
-              try {
-                traineeResult should contain theSameElementsAs exemplarResult
-              } catch {
-                case exception: Exception =>
-                  val traineeResultSet  = traineeResult.toSet
-                  val exemplarResultSet = exemplarResult.toSet
-                  println(
-                    s"Failure to match unique item specifications, got:\n$traineeResultSet, expected:\n$exemplarResultSet, left difference:\n${traineeResultSet
-                        .diff(exemplarResultSet)}, right difference:\n${exemplarResultSet
-                        .diff(traineeResultSet)}\nwhen: $when, inclusive: $inclusive"
-                  )
-                  throw exception
-              }
-
-              // NOTE: just use the result from the exemplar, as there is no
-              // guarantee that the result contents come back in the same
-              // order from the trainee and the exemplar. If execution
-              // reaches this point, we know there are the same unique item
-              // specifications with the same multiplicities, so there is no
-              // harm in doing this.
-
-              if (traineeResult.nonEmpty) println("*** GOT RESULTS ***")
-
-              exemplarResult.foreach { uniqueItemSpecification =>
-                withClue(
-                  s"Retrieved unique item specification mismatch for unique item specification: $uniqueItemSpecification\n"
-                ) {
-                  traineeTimeslice.uniqueItemQueriesFor(
+          // NOTE: just use the result from the exemplar, as there is no
+          // guarantee that the result contents come back in the same order
+          // from the trainee and the exemplar. At this point we know both
+          // contain the same unique item specifications with the same
+          // multiplicities.
+          exemplarResult.foreach { uniqueItemSpecification =>
+            withClue(
+              s"Retrieved unique item specification mismatch for: $uniqueItemSpecification"
+            ) {
+              assert(
+                multisetOf(
+                  traineeTimeslice.uniqueItemQueriesFor(uniqueItemSpecification)
+                ) == multisetOf(
+                  exemplarTimeslice.uniqueItemQueriesFor(
                     uniqueItemSpecification
-                  ) should contain theSameElementsAs exemplarTimeslice
-                    .uniqueItemQueriesFor(
-                      uniqueItemSpecification
-                    )
-                }
-
-                withClue(
-                  s"Retrieved blob mismatch for unique item specification: $uniqueItemSpecification\n"
-                ) {
-                  // NOTE: wrap the retrievals in `Try` because sometimes
-                  // `uniqueItemSpecification` is too wide-ranging and would
-                  // match more than one snapshot.
-                  Try {
-                    traineeTimeslice
-                      .snapshotBlobFor(
-                        uniqueItemSpecification
-                      )
-                  }.toEither.left.map(_.getClass) should be(Try {
-                    exemplarTimeslice
-                      .snapshotBlobFor(
-                        uniqueItemSpecification
-                      )
-                  }.toEither.left.map(_.getClass))
-                }
-              }
+                  )
+                )
+              )
             }
 
-            val (trainee, exemplar) =
-              pairsOfTraineeAndExemplarImplementations.dequeue()
-
-            operation match {
-              case Revision(recordingDatums) =>
-                val (builderFromTrainee, builderFromExemplar) = trainee
-                  .openRevision() -> exemplar.openRevision()
-
-                for {
-                  (when, snapshotBlobs) <- recordingDatums
-                } {
-                  builderFromTrainee.record(when, snapshotBlobs)
-                  builderFromExemplar.record(when, snapshotBlobs)
-                }
-
-                val (newTrainee, newExemplar) = builderFromTrainee
-                  .build() -> builderFromExemplar.build()
-
-                pairsOfTraineeAndExemplarImplementations.enqueue(
-                  newTrainee -> newExemplar
-                )
-
-                if (
-                  maximumNumberOfAlternativeBlobStorages > pairsOfTraineeAndExemplarImplementations.size
-                ) {
-                  pairsOfTraineeAndExemplarImplementations.enqueue(
-                    trainee -> exemplar
-                  )
-                }
-
-              case Retaining(when) =>
-                val (newTrainee, newExemplar) = trainee
-                  .retainUpTo(when) -> exemplar
-                  .retainUpTo(when)
-
-                pairsOfTraineeAndExemplarImplementations.enqueue(
-                  newTrainee -> newExemplar
-                )
-
-                if (
-                  maximumNumberOfAlternativeBlobStorages > pairsOfTraineeAndExemplarImplementations.size
-                ) {
-                  pairsOfTraineeAndExemplarImplementations.enqueue(
-                    trainee -> exemplar
-                  )
-                }
-
-              case Querying(
-                    when,
-                    Left(uniqueItemSpecification),
-                    inclusive
-                  ) =>
-                val traineeTimeslice  = trainee.timeSlice(when, inclusive)
-                val exemplarTimeslice = exemplar.timeSlice(when, inclusive)
-                val (traineeResult, exemplarResult) = traineeTimeslice
-                  .uniqueItemQueriesFor(
-                    uniqueItemSpecification
-                  ) -> exemplarTimeslice
-                  .uniqueItemQueriesFor(uniqueItemSpecification)
-
-                checkResults(when, inclusive)(
-                  traineeResult,
-                  traineeTimeslice
-                )(exemplarResult, exemplarTimeslice)
-
-                pairsOfTraineeAndExemplarImplementations.enqueue(
-                  trainee -> exemplar
-                )
-
-              case Querying(when, Right(clazz), inclusive) =>
-                val traineeTimeslice  = trainee.timeSlice(when, inclusive)
-                val exemplarTimeslice = exemplar.timeSlice(when, inclusive)
-                val (traineeResult, exemplarResult) = traineeTimeslice
-                  .uniqueItemQueriesFor(clazz) -> exemplarTimeslice
-                  .uniqueItemQueriesFor(clazz)
-
-                checkResults(when, inclusive)(
-                  traineeResult,
-                  traineeTimeslice
-                )(exemplarResult, exemplarTimeslice)
-
-                pairsOfTraineeAndExemplarImplementations.enqueue(
-                  trainee -> exemplar
-                )
+            withClue(
+              s"Retrieved blob mismatch for: $uniqueItemSpecification"
+            ) {
+              // NOTE: wrap the retrievals in `Try` because sometimes
+              // `uniqueItemSpecification` is too wide-ranging and would
+              // match more than one snapshot.
+              val traineeOutcome = Try(
+                traineeTimeslice.snapshotBlobFor(uniqueItemSpecification)
+              ).toEither.left.map(_.getClass)
+              val exemplarOutcome = Try(
+                exemplarTimeslice.snapshotBlobFor(uniqueItemSpecification)
+              ).toEither.left.map(_.getClass)
+              assert(traineeOutcome == exemplarOutcome)
             }
           }
-        }.get
-      }
+        }
+
+        for (operation <- operations) {
+          val pair @ (trainee, exemplar) =
+            pairsOfTraineeAndExemplarImplementations.dequeue()
+
+          operation match {
+            case Revision(recordingDatums) =>
+              val builderFromTrainee  = trainee.openRevision()
+              val builderFromExemplar = exemplar.openRevision()
+
+              for ((when, snapshotBlobs) <- recordingDatums) {
+                builderFromTrainee.record(when, snapshotBlobs)
+                builderFromExemplar.record(when, snapshotBlobs)
+              }
+
+              enqueueBranch(
+                builderFromTrainee.build() -> builderFromExemplar.build(),
+                pair
+              )
+
+            case Retaining(when) =>
+              enqueueBranch(
+                trainee.retainUpTo(when) -> exemplar.retainUpTo(when),
+                pair
+              )
+
+            case Querying(when, itemSpecification, inclusive) =>
+              val traineeTimeslice  = trainee.timeSlice(when, inclusive)
+              val exemplarTimeslice = exemplar.timeSlice(when, inclusive)
+              val (traineeResult, exemplarResult) = itemSpecification match {
+                case Left(uniqueItemSpecification) =>
+                  traineeTimeslice.uniqueItemQueriesFor(
+                    uniqueItemSpecification
+                  ) -> exemplarTimeslice.uniqueItemQueriesFor(
+                    uniqueItemSpecification
+                  )
+                case Right(clazz) =>
+                  traineeTimeslice.uniqueItemQueriesFor(
+                    clazz
+                  ) -> exemplarTimeslice.uniqueItemQueriesFor(clazz)
+              }
+
+              checkResults(when, inclusive)(traineeResult, traineeTimeslice)(
+                exemplarResult,
+                exemplarTimeslice
+              )
+
+              pairsOfTraineeAndExemplarImplementations.enqueue(pair)
+          }
+        }
+      }.get
     }
-  }
 }
 
 trait BlobStorageOnH2Resource
     extends BlobStorageResource
     with BlobStorageOnH2DatabaseSetupResource {
-  override def blobStorage(implicit manager: Using.Manager): Timeline.BlobStorage = {
+  override def blobStorage(implicit
+      manager: Using.Manager
+  ): Timeline.BlobStorage = {
     val pool = connectionPool
     manager(BlobStorageOnH2.empty(pool): Timeline.BlobStorage)(
       new Using.Releasable[Timeline.BlobStorage] {
@@ -288,6 +347,4 @@ trait BlobStorageOnH2Resource
 
 class BlobStorageOnH2Spec
     extends BlobStorageConformanceAgainstReferenceImplementation
-    with BlobStorageOnH2Resource {
-  "blob storage on H2" should behave like suite
-}
+    with BlobStorageOnH2Resource
