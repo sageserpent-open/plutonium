@@ -20,7 +20,7 @@ trait AllEvents {
   type AllEventsType <: AllEvents
 
   def revise(
-      events: collection.Map[_ <: EventId, Option[Event]]
+      events: collection.Map[? <: EventId, Option[Event]]
   ): ItemStateUpdatesDelta[AllEventsType]
 
   def retainUpTo(when: Unbounded[Instant]): AllEvents

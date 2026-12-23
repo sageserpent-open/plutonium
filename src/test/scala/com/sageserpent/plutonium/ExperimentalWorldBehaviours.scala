@@ -22,7 +22,7 @@ object ExperimentalWorldBehaviours {
   ) extends ForkPlan
 
   case class ChunkedHistory(
-      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+      recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
       chunks: Vector[Vector[((Unbounded[Instant], Event), Int)]]
   ) {
     def allEventIds: Vector[Int] = chunks.flatMap(_.map(_._2))
@@ -192,7 +192,7 @@ trait ExperimentalWorldBehaviours extends WorldBehavioursSupport {
     }
 
   private def verifyRecordingsAtScope(
-      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+      recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
       scope: Scope,
       queryWhen: Unbounded[Instant]
   ): Unit = {

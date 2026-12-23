@@ -19,12 +19,12 @@ object TimelineSpec {
   type SpecificEventId = intersperseObsoleteEvents.EventId
 
   case class BlockBookingTestCase(
-      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+      recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
       queryWhen: Unbounded[Instant]
   )
 
   case class IncrementalBookingsTestCase(
-      recordingsGroupedById: Seq[WorldBehavioursSupport#RecordingsForAnId],
+      recordingsGroupedById: Seq[WorldBehavioursSupport.RecordingsForAnId],
       severalRevisionBookings: Seq[Seq[(Option[Event], SpecificEventId)]],
       queryWhen: Unbounded[Instant]
   )
@@ -41,7 +41,7 @@ class TimelineSpec extends WorldBehavioursSupport {
       // same instant are not shuffled relative to the expected histories.
       events.zipWithIndex.map { case (event, index) =>
         index -> Some(event)
-      }: _*
+      }*
     )
 
   @TestFactory
@@ -132,7 +132,7 @@ class TimelineSpec extends WorldBehavioursSupport {
         val timelineResultingFromIncrementalBookings =
           severalRevisionBookings.foldLeft(Timeline.emptyTimeline) {
             case (timeline, booking) =>
-              timeline.revise(TreeMap(booking.map(_.swap): _*))
+              timeline.revise(TreeMap(booking.map(_.swap)*))
           }
 
         val itemCacheFromIncrementalBookings =

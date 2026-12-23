@@ -10,11 +10,10 @@ import net.bytebuddy.implementation.MethodDelegation
 import net.bytebuddy.matcher.ElementMatcher
 
 import java.util.UUID
-import scala.reflect.runtime.universe.{Super => _, This => _}
 
 private[plutonium] object PersistentItemProxyFactory {
   trait AcquiredState extends StatefulItemProxyFactory.AcquiredState {
-    private var _lifecycleUUID: UUID                            = _
+    private var _lifecycleUUID: UUID                            = scala.compiletime.uninitialized
     private var _itemStateUpdateKey: Option[ItemStateUpdateKey] = None
 
     def lifecycleUUID: UUID = _lifecycleUUID
@@ -62,15 +61,15 @@ private[plutonium] trait PersistentItemProxyFactory
   private val matchItemStateUpdateKey: ElementMatcher[MethodDescription] =
     firstMethodIsOverrideCompatibleWithSecond(_, ItemStateUpdateKeyMethod)
 
-  override def additionalInterfaces: Array[Class[_]] =
+  override def additionalInterfaces: Array[Class[?]] =
     super.additionalInterfaces ++ Seq(
       classOf[LifecycleUUIDApi],
       classOf[ItemStateUpdateKeyTrackingApi]
     )
 
   override protected def configureInterceptions(
-      builder: Builder[_]
-  ): Builder[_] =
+      builder: Builder[?]
+  ): Builder[?] =
     super
       .configureInterceptions(builder)
       .method(matchLifecycleUUID)

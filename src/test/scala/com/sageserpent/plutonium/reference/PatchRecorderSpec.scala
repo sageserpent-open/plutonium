@@ -59,6 +59,28 @@ object PatchRecorderSpec {
       recordings: Seq[TimedRecording],
       eventsHaveEffectNoLaterThan: Unbounded[Instant]
   )
+
+  abstract class MockableAbstractPatch extends AbstractPatch {
+    private var _method: Method                                   = scala.compiletime.uninitialized
+    private var _targetItemSpecification: UniqueItemSpecification = scala.compiletime.uninitialized
+
+    final def configure(
+        targetItemSpecification: UniqueItemSpecification,
+        method: Method
+    ): this.type = {
+      _targetItemSpecification = targetItemSpecification
+      _method = method
+      this
+    }
+
+    final override def method: Method = _method
+
+    final override def targetItemSpecification: UniqueItemSpecification =
+      _targetItemSpecification
+
+    final override def argumentItemSpecifications: Seq[UniqueItemSpecification] =
+      Seq.empty
+  }
 }
 
 class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
@@ -105,7 +127,7 @@ class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
     lifecyclesOverSeveralIds <- api.sequences(ids.map(lifecyclesFor))
     interleavedEvents <- api.pickAlternatelyFrom(
       shrinkToRoundRobin = true,
-      lifecyclesOverSeveralIds: _*
+      lifecyclesOverSeveralIds*
     )
     recordingTimes <-
       if (interleavedEvents.isEmpty) api.only(List.empty[Instant])
@@ -133,19 +155,11 @@ class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
   private def mockPatchFor(
       id: FooHistory#Id,
       expectedMethod: Method
-  ): AbstractPatch = {
-    abstract class WorkaroundToMakeAbstractPatchMockable extends AbstractPatch {
-      override val method: Method = expectedMethod
-
-      override val targetItemSpecification: UniqueItemSpecification =
-        UniqueItemSpecification(id, fooClazz)
-
-      override val argumentItemSpecifications: Seq[UniqueItemSpecification] =
-        Seq.empty
-    }
-
-    mock[WorkaroundToMakeAbstractPatchMockable]
-  }
+  ): MockableAbstractPatch =
+    mock[MockableAbstractPatch].configure(
+      UniqueItemSpecification(id, fooClazz),
+      expectedMethod
+    )
 
   @TestFactory
   def aPatchRecorderShouldApplyPatchesInOrderAndRespectEventCutoffTime()
@@ -177,11 +191,11 @@ class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
                 val eventId: plutonium.EventId = masterSequenceIndex
 
                 if (eventDoesNotBreachCutoff) {
-                  (patch.rewriteItemClazzes _)
+                  (patch.rewriteItemClazzes)
                     .expects(*)
-                    .onCall((_: UniqueItemSpecification => Class[_]) => patch)
+                    .onCall((_: UniqueItemSpecification => Class[?]) => patch)
                     .once()
-                  (updateConsumerFromTestCase.capturePatch _)
+                  (updateConsumerFromTestCase.capturePatch)
                     .expects(Finite(when), eventId, patch)
                     .onCall {
                       (
@@ -194,8 +208,8 @@ class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
                     }
                     .once()
                 } else {
-                  (patch.rewriteItemClazzes _).expects(*).never()
-                  (updateConsumerFromTestCase.capturePatch _)
+                  (patch.rewriteItemClazzes).expects(*).never()
+                  (updateConsumerFromTestCase.capturePatch)
                     .expects(*, *, patch)
                     .never()
                 }
@@ -207,7 +221,7 @@ class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
                   Annihilation(when, UniqueItemSpecification(id, fooClazz))
 
                 if (eventDoesNotBreachCutoff) {
-                  (updateConsumerFromTestCase.captureAnnihilation _)
+                  (updateConsumerFromTestCase.captureAnnihilation)
                     .expects(masterSequenceIndex, annihilation)
                     .onCall { (_: plutonium.EventId, _: Annihilation) =>
                       sequenceIndicesFromAppliedPatches += masterSequenceIndex
@@ -215,7 +229,7 @@ class PatchRecorderSpec extends MockFactoryBase with WorldBehavioursSupport {
                     }
                     .once()
                 } else {
-                  (updateConsumerFromTestCase.captureAnnihilation _)
+                  (updateConsumerFromTestCase.captureAnnihilation)
                     .expects(masterSequenceIndex, annihilation)
                     .never()
                 }

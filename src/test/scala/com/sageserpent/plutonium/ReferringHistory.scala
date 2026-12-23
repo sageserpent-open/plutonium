@@ -38,11 +38,11 @@ abstract class ReferringHistory extends History {
   def referencedHistories: collection.Map[Any, History] =
     _referencedHistories
 
-  def referToRelatedItem(referencedHistoryId: History#Id): Unit = {
+  def referToRelatedItem(referencedHistoryId: Any): Unit = {
     val _ = _referencedHistories(referencedHistoryId).datums
   }
 
-  def mutateRelatedItem(referencedHistoryId: History#Id): Unit = {
+  def mutateRelatedItem(referencedHistoryId: Any): Unit = {
     _referencedHistories(referencedHistoryId).shouldBeUnchanged = false
   }
 }

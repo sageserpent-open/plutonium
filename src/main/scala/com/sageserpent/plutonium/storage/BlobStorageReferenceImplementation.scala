@@ -53,11 +53,15 @@ case class BlobStorageReferenceImplementation[Time, SnapshotBlob] private(
           }).distinct.map(_ -> newRevision)
 
         val newAndModifiedExplodedLifecycles =
-          (Map
-            .empty[UniqueItemSpecification, BlobStorageReferenceImplementation[
-              Time,
-              SnapshotBlob
-            ]#PhoenixLifecycleSpanningAnnihilations] /: recordings) {
+          recordings.foldLeft(
+            Map.empty[
+              UniqueItemSpecification,
+              BlobStorageReferenceImplementation[
+                Time,
+                SnapshotBlob
+              ]#PhoenixLifecycleSpanningAnnihilations
+            ]
+          ) {
             case (explodedLifecycles, (when, snapshots)) =>
               val explodedLifecyclesWithDefault =
                 explodedLifecycles withDefault {
@@ -89,7 +93,9 @@ case class BlobStorageReferenceImplementation[Time, SnapshotBlob] private(
           }
 
         val newLifecycles =
-          (thisBlobStorage.lifecycles /: newAndModifiedExplodedLifecycles) {
+          newAndModifiedExplodedLifecycles.foldLeft(
+            thisBlobStorage.lifecycles
+          ) {
             case (
                   lifecycles,
                   (UniqueItemSpecification(id, itemClazz), lifecycle)
@@ -183,17 +189,18 @@ case class BlobStorageReferenceImplementation[Time, SnapshotBlob] private(
     thisBlobStorage.copy(
       revision = this.revision,
       recordingRevisions = this.recordingRevisions,
-      lifecycles = this.lifecycles mapValues (_.flatMap(
-        _.retainUpTo(when)
-      )) filter (_._2.nonEmpty) toMap
+      lifecycles = this.lifecycles.view
+        .mapValues(_.flatMap(_.retainUpTo(when)))
+        .filter(_._2.nonEmpty)
+        .toMap
     )
 
   case class PhoenixLifecycleSpanningAnnihilations(
-      itemClazz: Class[_],
+      itemClazz: Class[?],
       snapshotBlobs: ScissOrderedSeq[
         PhoenixLifecycleSpanningAnnihilations.SnapshotBlobEntry,
         Time
-      ] = ScissOrderedSeq.empty(_._1, Ordering[Time].reverse)
+      ] = ScissOrderedSeq.empty(using _._1, Ordering[Time].reverse)
   ) {
 
     def isValid(
@@ -244,8 +251,8 @@ case class BlobStorageReferenceImplementation[Time, SnapshotBlob] private(
         when: Time
     ): Option[PhoenixLifecycleSpanningAnnihilations] = {
       val retainedSnapshotBlobs =
-        ScissOrderedSeq(this.snapshotBlobs.ceilIterator(when).toSeq: _*)(
-          _._1,
+        ScissOrderedSeq(this.snapshotBlobs.ceilIterator(when).toSeq*)(
+          using _._1,
           Ordering[Time].reverse
         )
 

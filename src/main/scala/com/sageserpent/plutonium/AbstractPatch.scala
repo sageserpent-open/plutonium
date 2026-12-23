@@ -16,16 +16,16 @@ object AbstractPatch {
     bothReferToTheSameItem && bothReferToTheSameMethod
   }
 
-  type ClazzRefinement = UniqueItemSpecification => Class[_]
+  type ClazzRefinement = UniqueItemSpecification => Class[?]
 }
 
 abstract class AbstractPatch {
   def rewriteItemClazzes(
       typeRefinement: AbstractPatch.ClazzRefinement): AbstractPatch
 
-  val method: Method
-  val targetItemSpecification: UniqueItemSpecification
-  val argumentItemSpecifications: Seq[UniqueItemSpecification]
+  def method: Method
+  def targetItemSpecification: UniqueItemSpecification
+  def argumentItemSpecifications: Seq[UniqueItemSpecification]
   def apply(identifiedItemAccess: IdentifiedItemAccess): Unit
   def checkInvariants(identifiedItemAccess: IdentifiedItemAccess): Unit
 }

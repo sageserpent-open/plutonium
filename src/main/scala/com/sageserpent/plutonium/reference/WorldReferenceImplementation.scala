@@ -129,7 +129,7 @@ class WorldReferenceImplementation(mutableState: MutableState)
     new ScopeBasedOnAsOf(when, asOf) with SelfPopulatedScope
 
   def revise_(
-      events: collection.Map[_ <: EventId, Option[Event]],
+      events: collection.Map[? <: EventId, Option[Event]],
       asOf: Instant
   ): Revision = {
     def newEventDatumsFor(
@@ -151,7 +151,7 @@ class WorldReferenceImplementation(mutableState: MutableState)
         ]
     ): Unit = {
       val eventTimelineIncludingNewRevision = eventTimelineFrom(
-        pertinentEventDatumsExcludingTheNewRevision union newEventDatums
+        pertinentEventDatumsExcludingTheNewRevision.concat(newEventDatums)
       )
 
       (new IdentifiedItemsScope)
@@ -181,7 +181,7 @@ class WorldReferenceImplementation(mutableState: MutableState)
     ) =
       mutableState.synchronized {
         mutableState.writerThreadsThatHaveNotBeenBouncedByARevision += Thread.currentThread.getId
-        checkRevisionPrecondition(asOf, revisionAsOfs)
+        checkRevisionPrecondition(asOf, revisionAsOfs.toIndexedSeq)
         val nextRevisionPriorToUpdate = nextRevision
         val newEventDatums = newEventDatumsFor(nextRevisionPriorToUpdate)
         val pertinentEventDatumsExcludingTheNewRevision =
@@ -324,6 +324,6 @@ class WorldReferenceImplementation(mutableState: MutableState)
     override def allItems[Item](clazz: Class[Item]): LazyList[Item] =
       identifiedItemsScope.allItems(clazz)
 
-    identifiedItemsScope.populate(when, eventTimeline(nextRevision))
+    identifiedItemsScope.populate(when, eventTimeline(this.nextRevision))
   }
 }

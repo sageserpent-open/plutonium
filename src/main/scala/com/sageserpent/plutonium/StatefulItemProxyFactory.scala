@@ -15,7 +15,6 @@ import net.bytebuddy.matcher.{ElementMatcher, ElementMatchers}
 
 import java.lang.reflect.Method
 import java.util.concurrent.Callable
-import scala.reflect.runtime.universe.{Super => _, This => _}
 import scala.util.Using
 
 object StatefulItemProxyFactory {
@@ -96,12 +95,12 @@ trait StatefulItemProxyFactory extends ProxyFactory {
         uniqueItemSpecificationPropertyForItemExtensionApi
       )
 
-  override def additionalInterfaces: Array[Class[_]] =
+  override def additionalInterfaces: Array[Class[?]] =
     Array(classOf[ItemExtensionApi], classOf[AnnihilationHook])
 
   override protected def configureInterceptions(
-      builder: Builder[_]
-  ): Builder[_] =
+      builder: Builder[?]
+  ): Builder[?] =
     builder
       .method(matchUncheckedReadAccess)
       .intercept(MethodDelegation.to(uncheckedReadAccess))
@@ -133,7 +132,7 @@ trait StatefulItemProxyFactory extends ProxyFactory {
     def apply(
         @Origin method: Method,
         @This target: ItemExtensionApi,
-        @SuperCall superCall: Callable[_],
+        @SuperCall superCall: Callable[?],
         @FieldValue("acquiredState") acquiredState: AcquiredState
     ) = {
       if (
@@ -162,7 +161,7 @@ trait StatefulItemProxyFactory extends ProxyFactory {
     def apply(
         @Origin method: Method,
         @This target: ItemExtensionApi,
-        @SuperCall superCall: Callable[_],
+        @SuperCall superCall: Callable[?],
         @FieldValue("acquiredState") acquiredState: AcquiredState
     ) = {
       if (acquiredState.isGhost && !acquiredState.unlockFullReadAccess) {
@@ -183,7 +182,7 @@ trait StatefulItemProxyFactory extends ProxyFactory {
     def apply(
         @Origin method: Method,
         @This target: ItemExtensionApi,
-        @SuperCall superCall: Callable[_],
+        @SuperCall superCall: Callable[?],
         @FieldValue("acquiredState") acquiredState: AcquiredState
     ) = {
       if (!acquiredState.unlockFullReadAccess) {

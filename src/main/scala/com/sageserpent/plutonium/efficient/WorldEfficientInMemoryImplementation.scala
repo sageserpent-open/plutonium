@@ -20,7 +20,7 @@ class WorldEfficientInMemoryImplementation(
     timelineStorage.map(_._1).toArray
 
   def revise_(
-      events: collection.Map[_ <: EventId, Option[Event]],
+      events: collection.Map[? <: EventId, Option[Event]],
       asOf: Instant
   ): Revision = {
     val resultCapturedBeforeMutation = nextRevision
@@ -68,7 +68,7 @@ class WorldEfficientInMemoryImplementation(
 
   trait ScopeUsingStorage extends com.sageserpent.plutonium.Scope {
     lazy val itemCache: ItemCache = {
-      val blobStorage = blobStoragePriorTo(nextRevision)
+      val blobStorage = blobStoragePriorTo(this.nextRevision)
         .getOrElse(BlobStorageReferenceImplementation.empty[ItemStateUpdateTime, SnapshotBlob])
       ItemCacheUsingBlobStorage.itemCacheAt(when, blobStorage)
     }
